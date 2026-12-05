@@ -183,7 +183,16 @@ class Clock:
                 self.monkeypatch.setattr(module, "datetime", FrozenDateTime)
             application_clock = getattr(module, "Clock", None)
             if application_clock is not None:
-                self.monkeypatch.setattr(application_clock, "utcnow", staticmethod(lambda: clock.current.astimezone(timezone.utc)))
+                self.monkeypatch.setattr(
+                    application_clock,
+                    "utcnow",
+                    staticmethod(lambda: clock.current.astimezone(timezone.utc)),
+                )
+                self.monkeypatch.setattr(
+                    application_clock,
+                    "localnow",
+                    classmethod(lambda cls: clock.current),
+                )
 
     def freeze_sqlite(self, request):
         original_connect = sqlite3.connect
