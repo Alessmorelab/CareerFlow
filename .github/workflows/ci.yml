@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Python also exercises runtime discovery with a synthetic CDP peer.
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: src/careerflow/web/frontend/package-lock.json
+
+      # The frontend dist/ is no longer tracked in VCS, so build it before
+      # installing the package (force-include in pyproject.toml requires it).
+      - name: Build frontend
+        working-directory: src/careerflow/web/frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install package
+        run: python -m pip install -e . pytest==9.2.0 ruff==0.15.20
+
+      - name: Lint Python
+        run: ruff check src tests
+
+      - name: Verify CLI entry point
+        run: careerflow --help
+
+      - name: Verify version output
+        run: careerflow --version
+
+      - name: Run import check
+        run: python -c "import careerflow; print(careerflow.__version__)"
+
+      - name: Run Python tests
+        run: pytest
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/careerflow/web/frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: src/careerflow/web/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Type-check frontend
+        run: npx tsc --noEmit
+
+      - name: Test frontend
+        run: npm test
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Verify build output
+        run: test -f dist/index.html
+
+  browser-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # The runtime uses the built-in WebSocket API.
+          node-version: "22"
+
+      - name: Test CDP proxy trust boundary
+        run: node --test tests/browser/*.test.mjs
