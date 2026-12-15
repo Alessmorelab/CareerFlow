@@ -142,7 +142,7 @@ class AgentRoutes:
             missing.append({"key": "cities", "prompt": "你希望在哪些城市求职？"})
         if not preferences["platform_order"]:
             missing.append(
-                {"key": "platform_order", "prompt": "默认使用 BOSS 直聘，是否还要加入智联、51job 或猎聘？"}
+                {"key": "platform_order", "prompt": "默认使用 BOSS 直聘，是否还要加入智联、51job、猎聘或实习僧？"}
             )
 
         return self._json_response(
@@ -368,7 +368,7 @@ class AgentRoutes:
                     if collection_only:
                         return self._json_response(
                             {
-                                "error": "智联、前程无忧和猎聘只能单独采集，不能进入投递全流程",
+                                "error": "智联、前程无忧、猎聘和实习僧只能单独采集，不能进入投递全流程",
                                 "collection_only_platforms": collection_only,
                             },
                             400,

@@ -5,7 +5,7 @@ import math
 from bottle import HTTPError, HTTPResponse, request, response
 
 from careerflow.ai.scorer import sanitize_score_trace
-from careerflow.collection.capabilities import platform_supports
+from careerflow.collection.capabilities import PLATFORM_LABELS, platform_supports
 from careerflow.db import (
     GREETING_ALLOWED_STATUSES,
     JobDeletionConflictError,
@@ -170,7 +170,7 @@ class JobRoutes:
             params.extend(status_filters)
         source_platforms = self._query_values("platform") or self._query_values("source_platform")
         if source_platforms:
-            if any(value not in {"boss", "zhilian", "51job", "liepin"} for value in source_platforms):
+            if any(value not in PLATFORM_LABELS for value in source_platforms):
                 return self._json_response({"error": "source_platform 参数无效"}, 400)
             placeholders = ",".join("?" for _ in source_platforms)
             conditions.append(f"COALESCE(source_platform, 'boss') IN ({placeholders})")

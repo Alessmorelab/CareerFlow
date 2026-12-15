@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from careerflow.ai.credentials import AIRequestError, call_anthropic_text, get_ai_api_key
-from careerflow.ai.prefilter import _parse_salary_range_k, quick_score
+from careerflow.ai.prefilter import _parse_salary_range_k, has_shixiseng_nonmonthly_pay, quick_score
 from careerflow.cancellation import OperationCancelled, run_cancellable, stop_requested
 from careerflow.collection.text import clean_job_description
 from careerflow.config import DEFAULT_SCORE_THRESHOLD
@@ -278,7 +278,11 @@ def _build_scoring_prompt(job: dict, resume: str, config: dict | None = None) ->
         salary_min=_format_salary_k(salary_min),
         salary_max=_format_salary_k(salary_max),
         salary_ceil=_format_salary_k(salary_ceil),
-        salary_fit=_salary_fit_summary(job.get("salary") or "", salary_min, salary_max, salary_ceil),
+        salary_fit=(
+            "岗位使用非月薪单位，保留原薪资表达，不能套用月薪门槛。"
+            if has_shixiseng_nonmonthly_pay(job)
+            else _salary_fit_summary(job.get("salary") or "", salary_min, salary_max, salary_ceil)
+        ),
         jd=clean_job_description(job.get("jd", "")),
     )
 

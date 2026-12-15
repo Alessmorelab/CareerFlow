@@ -214,6 +214,9 @@ class SettingsRoutes:
                 saved.get("base_url")
             )
             draft = {"service": service, "provider": AI_SERVICE_PRESETS[service]["provider"], "base_url": base_url}
+            if "trust_env" in ai and not isinstance(ai["trust_env"], bool):
+                return self._json_response({"error": "trust_env 必须是布尔值"}, 400)
+            draft["trust_env"] = ai.get("trust_env", saved.get("trust_env")) is True
             provided = {}
             for field in ("api_key", "auth_token"):
                 value = ai.get(field, "").strip()

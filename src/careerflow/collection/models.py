@@ -9,7 +9,7 @@ from typing import Any, Literal
 from careerflow.collection.text import clean_job_description
 
 
-PlatformId = Literal["boss", "zhilian", "51job", "liepin"]
+PlatformId = Literal["boss", "zhilian", "51job", "liepin", "shixiseng"]
 
 
 def classify_recruitment_type(title: str = "", experience: str = "", jd: str = "") -> str:
@@ -37,6 +37,7 @@ class PlatformCollectionRequest:
     filters: dict[str, Any] = field(default_factory=dict)
     city_yield_policy: dict[str, Any] | None = None
     keyword_start: dict[str, int] = field(default_factory=dict)
+    max_jobs: int = 10
 
 
 @dataclass

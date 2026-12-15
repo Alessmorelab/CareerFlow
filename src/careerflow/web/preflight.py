@@ -19,7 +19,9 @@ from careerflow.ai.credentials import (
 	get_ai_service,
 )
 from careerflow.browser.diagnostics import run_browser_diagnostics
+from careerflow.collection.capabilities import platform_supports
 from careerflow.collection.orchestrator import normalize_collection_options
+from careerflow.collection.platforms.shixiseng_browser import SOURCE_HINT, platform_tabs
 
 VALID_MODES = {"full", "collect", "rescore", "monitor"}
 
@@ -91,12 +93,13 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 			)
 		else:
 			checks.extend(_collection_city_checks(full_options))
+			can_deliver = all(platform_supports(p, "deliver") for p in full_options["platform_order"])
 			checks.append(
 				_check(
 					"full_flow_platform",
 					"全流程平台能力",
-					"pass",
-					"已选择的平台均接入全流程",
+					"pass" if can_deliver else "error",
+					"已选择的平台均接入全流程" if can_deliver else "所选平台包含仅支持单独采集的平台",
 					f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台可进入全流程。",
 				)
 			)
@@ -392,6 +395,12 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 
 	if result.get("chrome"):
 		selected_platforms = set(collection_options.get("platform_order", [])) if collection_options else {"boss"}
+		if "shixiseng" in selected_platforms:
+			tabs = platform_tabs(result.get("targets") or [])
+			checks.append(_check(
+				"shixiseng_tab", "实习僧搜索页", "pass" if tabs else "error",
+				"找到实习僧标签页" if tabs else "请打开一个实习僧标签页", SOURCE_HINT, "browser",
+			))
 		if "boss" in selected_platforms:
 			boss_tab = result.get("boss_tab")
 			if boss_tab:
