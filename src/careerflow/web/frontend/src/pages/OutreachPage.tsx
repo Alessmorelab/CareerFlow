@@ -2,17 +2,13 @@ import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bot,
   ChevronLeft,
   ChevronRight,
   Download,
   ExternalLink,
-  Info,
   Loader2,
   MessageCircle,
-  MessageSquareText,
   RefreshCw,
-  User,
   XCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -357,43 +353,10 @@ export default function OutreachPage() {
   const rangeEnd = Math.min(total, offset + items.length)
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
-      {/* Header Card */}
-      <div className="rounded-2xl border border-card-border bg-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-primary">
-              <MessageSquareText className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-foreground">沟通与监测中心</h2>
-              <p className="text-xs text-muted">
-                集中处理 HR 回复建议、定制简历请求与自动跟进记录（仅 BOSS 支持自动监测与定位聊天）
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted">
-              {historyQuery.dataUpdatedAt
-                ? `更新于 ${new Date(historyQuery.dataUpdatedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
-                : '读取中…'}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={historyQuery.isFetching}
-              onClick={() => void invalidateOutreach()}
-            >
-              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${historyQuery.isFetching ? 'animate-spin' : ''}`} />
-              刷新
-            </Button>
-          </div>
-        </div>
-
-        {/* Category Tabs */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-card-border pt-4">
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="沟通记录分类">
+    <div className="mx-auto max-w-5xl space-y-5 pb-10">
+      <div>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-card-border">
+          <div className="-mb-px flex flex-wrap gap-x-6" role="tablist" aria-label="沟通记录分类">
             {CATEGORY_TABS.map(tab => {
               const active = category === tab.key
               return (
@@ -403,37 +366,57 @@ export default function OutreachPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => updateRoute(tab.key, 0)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`border-b-2 pb-2.5 text-sm transition-colors ${
                     active
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'border border-card-border bg-surface text-muted hover:border-primary/40 hover:text-foreground'
+                      ? 'border-primary font-semibold text-foreground'
+                      : 'border-transparent text-muted hover:text-foreground'
                   }`}
                 >
                   {tab.label}
-                  {active && <span className="ml-1.5 opacity-85">({total})</span>}
+                  {active && <span className="ml-1.5 font-normal tabular-nums text-muted">{total}</span>}
                 </button>
               )
             })}
           </div>
-          <div className="text-xs text-muted">
-            {total > 0 ? `显示第 ${rangeStart}-${rangeEnd} 条，共 ${total} 条` : '共 0 条'}
+
+          <div className="flex items-center gap-2 pb-1.5">
+            <span className="text-xs text-muted">
+              {historyQuery.dataUpdatedAt
+                ? `更新于 ${new Date(historyQuery.dataUpdatedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
+                : '读取中…'}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={historyQuery.isFetching}
+              onClick={() => void invalidateOutreach()}
+            >
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${historyQuery.isFetching ? 'animate-spin' : ''}`} />
+              刷新
+            </Button>
           </div>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <p>只有 BOSS 直聘支持自动监测和定位到聊天；其他平台请在原平台查看。</p>
+          <span className="tabular-nums">
+            {total > 0 ? `显示第 ${rangeStart}-${rangeEnd} 条，共 ${total} 条` : '共 0 条'}
+          </span>
         </div>
       </div>
 
       {historyQuery.isError && (
-        <div role="alert" className="rounded-xl border border-danger-border bg-danger-soft px-4 py-3 text-sm text-danger">
+        <div role="alert" className="rounded-md border-l-[3px] border-danger bg-danger-soft px-4 py-3 text-sm text-danger-strong">
           {historyQuery.error instanceof Error ? historyQuery.error.message : '加载沟通记录失败'}
         </div>
       )}
 
       {/* Records List */}
       {historyQuery.isLoading ? (
-        <div className="rounded-2xl border border-card-border bg-card p-10 text-center text-sm text-muted">
-          正在加载沟通与监测记录…
+        <div className="py-10 text-center text-sm text-muted">
+          正在读取沟通记录…
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-card-border bg-card p-10 text-center text-sm text-muted">
+        <div className="rounded-lg border border-dashed border-input p-10 text-center text-sm text-muted">
           {currentTabMeta.emptyHint}
         </div>
       ) : (
@@ -460,37 +443,35 @@ export default function OutreachPage() {
             return (
               <article
                 key={item.id}
-                className="rounded-2xl border border-card-border bg-card p-4 shadow-sm"
+                className="rounded-lg border border-card-border bg-card p-4"
               >
                 <div className="grid gap-4 lg:grid-cols-[1fr_180px]">
                   {/* Main Conversation Content */}
                   <div className="min-w-0 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-foreground">
+                      <h3 className="text-sm font-semibold text-foreground">
                         {item.company || '未知公司'} · {jobTitle}
                       </h3>
-                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-primary">
-                        {PLATFORM_SHORT_LABELS[platform] || platform}
-                      </span>
+                      <span className="text-xs text-muted">{PLATFORM_SHORT_LABELS[platform] || platform}</span>
                       <Badge variant={item.action as any}>{getActionLabel(item.action)}</Badge>
                       {item.hr_name && (
                         <span className="text-xs text-muted">HR：{item.hr_name}</span>
                       )}
-                      <time className="ml-auto text-xs text-muted" dateTime={item.created_at}>
-                        {item.created_at}
+                      <time className="ml-auto text-xs tabular-nums text-muted" dateTime={item.created_at}>
+                        {formatRecordTime(item.created_at)}
                       </time>
                     </div>
 
                     {isFollowUp && (
-                      <div className="rounded-xl border border-info-border bg-info-soft px-3 py-2 text-xs text-info-strong">
-                        HR 超过设定时间未回复，系统已自动触发一次礼貌跟进。
+                      <div className="text-xs text-muted">
+                        HR 超过设定时间没回复，已自动发了一条跟进消息。
                       </div>
                     )}
 
                     {/* Chat Bubbles with 4 distinct sender identities */}
                     {messages.length > 0 && (
                       <div
-                        className="space-y-2.5 rounded-xl border border-card-border bg-surface p-3.5"
+                        className="space-y-2.5 rounded-md bg-surface p-3.5"
                         aria-label="会话消息记录"
                       >
                         {messages.map((msg, idx) => (
@@ -501,12 +482,12 @@ export default function OutreachPage() {
 
                     {/* Pending Reply Draft Editor */}
                     {canReply && (
-                      <div className="rounded-xl border border-primary/25 bg-surface p-3">
+                      <div>
                         <label
                           htmlFor={`reply-draft-${item.id}`}
-                          className="mb-1.5 block text-xs font-bold text-primary"
+                          className="mb-1.5 block text-xs text-muted"
                         >
-                          AI 建议回复（可编辑后人工确认）
+                          建议回复（改好后由你确认发送）
                         </label>
                         <textarea
                           id={`reply-draft-${item.id}`}
@@ -515,7 +496,7 @@ export default function OutreachPage() {
                             setReplyDrafts(prev => ({ ...prev, [item.id]: event.target.value }))
                           }
                           rows={3}
-                          className="w-full rounded-xl border border-card-border bg-card p-2.5 text-sm leading-6 text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                          className="w-full rounded-md border border-input bg-card p-2.5 text-sm leading-6 text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                         />
                       </div>
                     )}
@@ -625,7 +606,7 @@ export default function OutreachPage() {
       {/* Real Server Pagination Bar */}
       {total > 0 && (
         <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-card-border bg-card px-4 py-3 text-xs shadow-sm"
+          className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs"
           aria-label="沟通记录分页"
         >
           <span className="text-muted">
@@ -673,15 +654,26 @@ export default function OutreachPage() {
   )
 }
 
+function formatRecordTime(value: string) {
+  const parsed = new Date(value)
+  if (!value || Number.isNaN(parsed.getTime())) return value
+  return parsed.toLocaleString('zh-CN', {
+    hour12: false,
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function ChatBubble({ message }: { message: HistoryMessage }) {
   const { sender, text, timestamp } = message
 
   if (sender === 'system') {
     return (
       <div className="flex justify-center" data-sender="system">
-        <div className="inline-flex max-w-[90%] items-center gap-1.5 rounded-full border border-card-border bg-card px-3 py-1 text-xs text-muted">
-          <Info className="h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />
-          <span className="font-semibold text-foreground">系统</span>
+        <div className="inline-flex max-w-[90%] items-center gap-1.5 px-3 py-0.5 text-xs text-muted">
+          <span className="font-medium text-foreground">系统</span>
           <span className="break-words">{text}</span>
         </div>
       </div>
@@ -693,12 +685,12 @@ function ChatBubble({ message }: { message: HistoryMessage }) {
       <div className="flex items-start gap-2.5" data-sender="hr">
         <div
           aria-label="HR 发送"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-card-border bg-card text-[10px] font-bold text-foreground"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-input bg-card text-[11px] font-semibold text-foreground"
         >
           HR
         </div>
-        <div className="max-w-[82%] rounded-2xl rounded-tl-sm border border-card-border bg-card px-3.5 py-2 text-sm leading-6 text-foreground">
-          <div className="mb-0.5 flex items-center gap-2 text-[10px] text-muted">
+        <div className="max-w-[82%] rounded-lg rounded-tl-sm border border-card-border bg-card px-3.5 py-2 text-sm leading-6 text-foreground">
+          <div className="mb-0.5 flex items-center gap-2 text-[11px] text-muted">
             <span className="font-semibold">HR</span>
             {timestamp && <span>{timestamp}</span>}
           </div>
@@ -713,24 +705,22 @@ function ChatBubble({ message }: { message: HistoryMessage }) {
     <div className="flex flex-row-reverse items-start gap-2.5" data-sender={sender}>
       <div
         aria-label={isAi ? 'AI 自动回复' : '我方手动发送'}
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
           isAi
-            ? 'bg-success-soft text-success-strong ring-1 ring-success-border'
+            ? 'border border-dashed border-muted text-muted'
             : 'bg-primary text-primary-foreground'
         }`}
       >
-        {isAi ? <Bot className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
+        {isAi ? 'AI' : '我'}
       </div>
       <div
-        className={`max-w-[82%] rounded-2xl rounded-tr-sm border px-3.5 py-2 text-sm leading-6 ${
-          isAi
-            ? 'border-success-border bg-success-soft/70 text-foreground'
-            : 'border-primary/25 bg-secondary text-foreground'
+        className={`max-w-[82%] rounded-lg rounded-tr-sm border px-3.5 py-2 text-sm leading-6 text-foreground ${
+          isAi ? 'border-dashed border-muted/50 bg-card' : 'border-success-border bg-secondary'
         }`}
       >
-        <div className="mb-0.5 flex items-center justify-end gap-2 text-[10px] text-muted">
+        <div className="mb-0.5 flex items-center justify-end gap-2 text-[11px] text-muted">
           {timestamp && <span>{timestamp}</span>}
-          <span className={`font-semibold ${isAi ? 'text-success-strong' : 'text-primary'}`}>
+          <span className="font-medium text-foreground">
             {isAi ? 'AI 自动' : '我（手动）'}
           </span>
         </div>

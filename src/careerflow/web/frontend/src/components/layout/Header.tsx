@@ -1,14 +1,14 @@
 import { Link, useLocation } from 'react-router-dom'
-import { Activity, Loader2, Menu, ShieldAlert, WifiOff } from 'lucide-react'
+import { Loader2, Menu, ShieldAlert, WifiOff } from 'lucide-react'
 import { ThemeToggle } from './ThemeToggle'
 import { useHealth } from '@/hooks/useHealth'
 import { getTaskStageLabel } from '@/lib/taskStage'
 
-const pageTitles: Record<string, { title: string; subtitle: string }> = {
-  '/workbench': { title: '工作台', subtitle: '任务调度、转化漏斗与待确认队列' },
-  '/jobs': { title: '岗位池', subtitle: '多维筛选、AI 评分溯源与批量管理' },
-  '/outreach': { title: '沟通与监测', subtitle: 'HR 回复审阅、简历请求与自动跟进' },
-  '/settings': { title: '系统配置', subtitle: '档案简历、采集策略、AI 模型与风控规则' },
+const pageTitles: Record<string, string> = {
+  '/workbench': '工作台',
+  '/jobs': '岗位池',
+  '/outreach': '沟通与监测',
+  '/settings': '系统配置',
 }
 
 function formatLockedUntil(lockedUntil: string | null | undefined): string {
@@ -26,7 +26,7 @@ export function Header({
   onToggle?: () => void
 }) {
   const location = useLocation()
-  const pageMeta = pageTitles[location.pathname] || { title: 'CareerFlow', subtitle: '' }
+  const pageTitle = pageTitles[location.pathname] || 'CareerFlow'
   const { data: health, isLoading, isError } = useHealth()
 
   const isOnline = !isError && Boolean(health && (health.ok || health.status === 'ok'))
@@ -35,7 +35,7 @@ export function Header({
   const isLocked = Boolean(safetyLock?.locked)
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-card-border bg-surface px-4 md:px-6">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-card-border bg-background px-4 md:px-8">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
@@ -43,21 +43,14 @@ export function Header({
           aria-controls="main-navigation"
           aria-expanded={mobileOpen}
           aria-label="打开导航"
-          className="rounded-lg p-2 text-muted hover:bg-secondary md:hidden"
+          className="rounded-md p-2 text-muted hover:bg-surface-muted md:hidden"
         >
           <Menu size={20} />
         </button>
-        <div className="min-w-0">
-          <h1 className="truncate text-base font-black tracking-tight text-foreground md:text-lg">
-            {pageMeta.title}
-          </h1>
-          {pageMeta.subtitle && (
-            <p className="hidden truncate text-[11px] text-muted lg:block">{pageMeta.subtitle}</p>
-          )}
-        </div>
+        <h1 className="min-w-0 truncate text-[17px] font-semibold text-foreground">{pageTitle}</h1>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 md:gap-3">
+      <div className="flex shrink-0 items-center gap-3 text-xs md:gap-5">
         {isLocked && (
           <div
             role="status"
@@ -67,7 +60,7 @@ export function Header({
             ]
               .filter(Boolean)
               .join(' · ')}
-            className="flex items-center gap-1.5 rounded-full border border-warning-border bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning-strong"
+            className="flex items-center gap-1.5 rounded-[3px] bg-warning-soft px-2 py-1 font-medium text-warning-strong"
           >
             <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="max-w-[140px] truncate sm:max-w-[220px]">
@@ -80,10 +73,10 @@ export function Header({
         {activeTask && activeTask.status === 'running' && (
           <Link
             to="/workbench"
-            className="hidden items-center gap-1.5 rounded-full border border-primary/30 bg-secondary px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 sm:inline-flex"
+            className="hidden items-center gap-1.5 text-foreground underline-offset-4 hover:underline sm:inline-flex"
             title="点击返回工作台查看任务详情"
           >
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />
             <span>任务阶段：{getTaskStageLabel(activeTask.stage)}</span>
           </Link>
         )}
@@ -98,20 +91,16 @@ export function Header({
                 ? `CareerFlow 服务在线${health?.version ? ` (v${health.version})` : ''}`
                 : '无法连接本地 CareerFlow 服务，请检查后端进程是否运行'
           }
-          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
-            isLoading
-              ? 'border-card-border bg-card text-muted'
-              : isOnline
-                ? 'border-success-border bg-success-soft text-success-strong'
-                : 'border-danger-border bg-danger-soft text-danger-strong'
+          className={`flex items-center gap-1.5 ${
+            isLoading ? 'text-muted' : isOnline ? 'text-muted' : 'font-medium text-danger'
           }`}
         >
           {isLoading ? (
             <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
           ) : isOnline ? (
-            <Activity className="h-3 w-3" aria-hidden="true" />
+            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
           ) : (
-            <WifiOff className="h-3 w-3" aria-hidden="true" />
+            <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
           )}
           <span className="hidden sm:inline">
             {isLoading ? '检测服务中' : isOnline ? '服务在线' : '服务离线'}

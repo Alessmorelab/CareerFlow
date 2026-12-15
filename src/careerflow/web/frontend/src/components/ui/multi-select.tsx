@@ -58,7 +58,7 @@ export function MultiSelect({ value, options, placeholder, onChange, className, 
         <span className="ml-2 text-muted">⌄</span>
       </summary>
       <div className="absolute z-20 mt-1 max-h-64 w-full min-w-36 overflow-y-auto rounded-md border border-card-border bg-card p-1 shadow-xl">
-        <div className="flex items-center gap-2 border-b border-card-border px-2 py-1.5 text-xs font-bold text-foreground">
+        <div className="flex items-center gap-2 border-b border-card-border px-2 py-1.5 text-xs font-semibold text-foreground">
           <label className="flex cursor-pointer items-center gap-2 hover:text-primary">
             <input
               type="checkbox"

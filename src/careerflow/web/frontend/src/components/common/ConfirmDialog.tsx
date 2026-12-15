@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { AlertTriangle, HelpCircle, Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAppStore } from '@/store/useAppStore'
 
@@ -58,7 +58,7 @@ export function ConfirmDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
       onMouseDown={event => {
         if (event.target === event.currentTarget && !submitting) {
           closeConfirm(false)
@@ -70,18 +70,14 @@ export function ConfirmDialog() {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        className="w-full max-w-md rounded-2xl border border-card-border bg-card p-6 text-foreground shadow-2xl"
+        className={`w-full max-w-md rounded-lg border border-card-border bg-card p-6 text-foreground shadow-xl ${
+          isDanger ? 'border-t-[3px] border-t-danger' : ''
+        }`}
       >
-        <div className="flex items-start gap-3">
-          <div
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-              isDanger ? 'bg-danger-soft text-danger' : 'bg-secondary text-primary'
-            }`}
-          >
-            {isDanger ? <AlertTriangle className="h-5 w-5" /> : <HelpCircle className="h-5 w-5" />}
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-base font-bold text-foreground">
+        <div>
+          <div className="min-w-0">
+            <h2 id={titleId} className="flex items-center gap-2 text-base font-semibold text-foreground">
+              {isDanger && <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />}
               {dialog.title}
             </h2>
             <p id={descId} className="mt-2 whitespace-pre-line text-sm leading-6 text-muted">

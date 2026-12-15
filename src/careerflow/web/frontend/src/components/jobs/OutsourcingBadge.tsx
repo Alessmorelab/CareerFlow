@@ -15,7 +15,7 @@ export function OutsourcingBadge({ job }: Props) {
   const evidence = matches.length ? `命中：${matches.join('、')}` : '请核对岗位说明及雇佣关系'
   return (
     <span
-      className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+      className={`inline-flex shrink-0 rounded-[3px] border px-2 py-0.5 text-[11px] font-semibold ${
         level === 'confirmed'
           ? 'border-danger-border bg-danger-soft text-danger-strong'
           : 'border-warning-border bg-warning-soft text-warning-strong'

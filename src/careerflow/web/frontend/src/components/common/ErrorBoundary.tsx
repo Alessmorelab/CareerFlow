@@ -43,15 +43,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-        <div role="alert" className="w-full max-w-md rounded-2xl border border-danger-border bg-card p-6 shadow-xl">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-danger-soft text-danger">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-base font-bold text-foreground">页面遇到意外异常</h1>
-              <p className="mt-1 text-xs leading-5 text-muted">
-                工作台界面发生了渲染错误，本地数据不会丢失。你可以尝试恢复视图或刷新页面。
+        <div role="alert" className="w-full max-w-md rounded-lg border border-card-border border-t-[3px] border-t-danger bg-card p-6">
+          <div>
+            <div className="min-w-0">
+              <h1 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+                页面出错了
+              </h1>
+              <p className="mt-1 text-sm leading-6 text-muted">
+                界面渲染失败，本地数据没有受影响。可以先试试恢复视图，不行再刷新页面。
               </p>
             </div>
           </div>

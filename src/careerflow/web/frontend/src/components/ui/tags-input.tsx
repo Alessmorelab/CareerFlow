@@ -46,7 +46,7 @@ export function TagsInput({ value, onChange, placeholder = '输入后按回车�
       {value.map((tag, i) => (
         <span
           key={i}
-          className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-bold text-primary"
+          className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-primary"
         >
           {tag}
           <button

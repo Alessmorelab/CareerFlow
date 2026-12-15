@@ -90,10 +90,26 @@ export default {
           'thumb-hover': 'hsl(var(--scrollbar-thumb-hover))',
         },
       },
+      // 小圆角：控件 4px，容器 6px，抽屉与弹窗最大 8px；不再有大圆角卡片
       borderRadius: {
+        '3xl': 'calc(var(--radius) + 2px)',
+        '2xl': 'calc(var(--radius) + 2px)',
+        xl: 'var(--radius)',
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
+      },
+      // 卡片不靠阴影分层；只有浮层（弹窗、下拉、抽屉）保留一层清楚的投影
+      boxShadow: {
+        sm: 'none',
+        DEFAULT: 'none',
+        md: '0 4px 12px -4px rgb(20 30 25 / 0.14)',
+        lg: '0 10px 28px -8px rgb(20 30 25 / 0.20)',
+        xl: '0 16px 40px -12px rgb(20 30 25 / 0.24)',
+        '2xl': '0 24px 56px -16px rgb(20 30 25 / 0.30)',
+      },
+      fontFamily: {
+        mono: ['ui-monospace', "'SF Mono'", 'Menlo', 'Consolas', "'Liberation Mono'", 'monospace'],
       },
     },
   },

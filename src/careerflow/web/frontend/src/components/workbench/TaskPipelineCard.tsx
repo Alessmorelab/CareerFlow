@@ -103,22 +103,22 @@ export function TaskPipelineCard({
     <div className="mt-4 border-t border-card-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold text-foreground">{visibleTask.label}</span>
+          <span className="text-sm font-semibold text-foreground">{visibleTask.label}</span>
           <span
-            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+            className={`rounded-[3px] px-2 py-0.5 text-[11px] font-semibold ${
               visibleTask.status === 'failed'
                 ? 'bg-danger-soft text-danger-strong'
                 : visibleTask.status === 'completed'
                   ? 'bg-success-soft text-success-strong'
                   : visibleTask.status === 'stopped'
                     ? 'bg-surface-muted text-muted'
-                    : 'bg-secondary text-primary'
+                    : 'bg-surface-muted text-foreground'
             }`}
           >
             {taskStatusLabel(visibleTask.status)}
           </span>
           <span
-            className="inline-flex items-center gap-1 rounded-full border border-card-border bg-surface px-2 py-0.5 text-[11px] text-muted"
+            className="inline-flex items-center gap-1 text-xs text-muted"
             title={connectionMode === 'sse' ? 'SSE 实时事件流已连接' : '使用自动轮询同步状态'}
           >
             <Radio className={`h-3 w-3 ${connectionMode === 'sse' ? 'text-success' : 'text-muted'}`} />
@@ -152,15 +152,11 @@ export function TaskPipelineCard({
 
       {/* Structured 6-stage pipeline */}
       <div
-        className={`mt-3 rounded-xl border p-3.5 ${
-          visibleTask.status === 'failed'
-            ? 'border-danger-border bg-danger-soft/50'
-            : isRunning
-              ? 'border-primary/25 bg-secondary/40'
-              : 'border-card-border bg-surface'
+        className={`mt-3 rounded-lg border bg-card px-4 pb-3.5 pt-3 ${
+          visibleTask.status === 'failed' ? 'border-danger-border' : 'border-card-border'
         }`}
       >
-        <ol className="grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="任务执行阶段">
+        <ol className="grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-6" aria-label="任务执行阶段">
           {TASK_STAGE_ORDER.map((stage, idx) => {
             const isCurrent = isRunning && structured.stage === stage
             const isDone =
@@ -170,20 +166,20 @@ export function TaskPipelineCard({
               <li
                 key={stage}
                 aria-current={isCurrent ? 'step' : undefined}
-                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
+                className={`flex items-center gap-1.5 border-t-2 pt-2 text-[13px] ${
                   isCurrent
-                    ? 'border-primary/40 bg-card font-bold text-primary shadow-sm'
+                    ? 'border-primary font-semibold text-foreground'
                     : isDone
-                      ? 'border-success-border/60 bg-success-soft/60 text-success-strong'
-                      : 'border-card-border/70 bg-card/60 text-muted'
+                      ? 'border-primary/60 text-foreground'
+                      : 'border-card-border text-muted'
                 }`}
               >
                 {isCurrent ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
                 ) : isDone ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
                 ) : (
-                  <Circle className="h-3 w-3 shrink-0 opacity-60" />
+                  <Circle className="h-3 w-3 shrink-0 opacity-50" />
                 )}
                 <span className="truncate">{TASK_STAGE_LABELS[stage]}</span>
               </li>
@@ -193,13 +189,13 @@ export function TaskPipelineCard({
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="min-w-0 flex-1 font-medium text-foreground">
-            <span className="mr-2 rounded bg-card px-1.5 py-0.5 text-[11px] font-bold text-primary">
+            <span className="mr-2 font-semibold text-foreground">
               {structured.stageLabel}
             </span>
             <span>{structured.label}</span>
           </div>
           {structured.total > 0 && (
-            <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-muted">
+            <span className="shrink-0 text-xs font-semibold tabular-nums text-muted">
               {structured.current} / {structured.total}
               {structured.percent !== null ? ` (${structured.percent}%)` : ''}
             </span>
@@ -213,7 +209,7 @@ export function TaskPipelineCard({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={structured.percent ?? undefined}
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-card"
+            className="mt-2 h-1 overflow-hidden rounded-full bg-surface-muted"
           >
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${
@@ -246,7 +242,7 @@ export function TaskPipelineCard({
         <TaskScoringProgress task={visibleTask} />
 
         {Boolean(visibleTask.metrics?.greet_paused) && (
-          <div className="mt-2.5 rounded-xl border border-warning-border bg-warning-soft px-3 py-2 text-xs font-medium leading-5 text-warning-strong">
+          <div className="mt-2.5 rounded-md border-l-[3px] border-warning bg-warning-soft px-3 py-2 text-xs font-medium leading-5 text-warning-strong">
             提前暂停原因：{greetPauseReasonLabel(visibleTask.metrics?.greet_pause_reason) || 'AI 服务异常'}
             。已生成内容已保存，剩余岗位下次运行会继续处理。
           </div>
@@ -255,7 +251,7 @@ export function TaskPipelineCard({
 
       {/* Session continue bar */}
       {visibleTask.progress?.session && (
-        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-card-border bg-surface px-3 py-2 text-xs text-muted">
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-card-border bg-card px-3 py-2 text-xs text-muted">
           <span>会话截止 {new Date(visibleTask.progress.session.deadline_at).toLocaleString()}</span>
           {visibleTask.progress.session.manual_pending_reason && (
             <span className="font-medium text-warning">
@@ -291,8 +287,8 @@ export function TaskPipelineCard({
 
       {/* Error Box */}
       {visibleTask.error && visibleTaskError && (
-        <div className="mt-3 rounded-xl border border-danger-border bg-danger-soft px-4 py-3 text-sm text-danger">
-          <div className="font-bold">{visibleTaskError.title}</div>
+        <div className="mt-3 rounded-md border-l-[3px] border-danger bg-danger-soft px-4 py-3 text-sm text-danger-strong">
+          <div className="font-semibold">{visibleTaskError.title}</div>
           <p className="mt-1 text-xs leading-5">{visibleTaskError.detail}</p>
           <details className="mt-2 text-xs text-muted">
             <summary className="cursor-pointer font-semibold">查看原始错误</summary>
@@ -314,7 +310,7 @@ export function TaskPipelineCard({
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="font-bold">
+              <div className="font-semibold">
                 {visibleTask.stop_reason === 'daily_limit' ? '今日发送额度已达上限' : '任务结束说明'}
               </div>
               <div className="mt-0.5 text-xs">{taskStopReasonLabel(visibleTask.stop_reason)}</div>
@@ -337,10 +333,10 @@ export function TaskPipelineCard({
         <div
           role="region"
           aria-label="实时运行日志"
-          className="mt-3 overflow-hidden rounded-xl border border-card-border bg-surface"
+          className="mt-3 overflow-hidden rounded-lg border border-card-border bg-card"
         >
           <div className="flex items-center justify-between border-b border-card-border px-3 py-2 text-xs">
-            <span className="font-semibold text-foreground">实时任务日志</span>
+            <span className="font-semibold text-foreground">日志</span>
             <div className="flex items-center gap-2">
               {liveLogs.length > 0 && (
                 <button
@@ -361,12 +357,12 @@ export function TaskPipelineCard({
               </button>
             </div>
           </div>
-          <div className="max-h-60 overflow-y-auto bg-card p-3 font-mono text-xs leading-5 text-muted">
+          <div className="max-h-60 overflow-y-auto bg-surface p-3 font-mono text-xs leading-5 text-muted">
             {mergedLogs.length ? (
               mergedLogs.map((entry, idx) => (
                 <div key={`${idx}-${entry.line.slice(0, 24)}`} className="break-words py-0.5">
                   {entry.timestamp && (
-                    <span className="mr-2 text-[10px] opacity-60">
+                    <span className="mr-2 text-[11px] opacity-60">
                       {new Date(entry.timestamp).toLocaleTimeString('zh-CN', { hour12: false })}
                     </span>
                   )}
@@ -407,7 +403,7 @@ function CollectionProgressPanel({ progress }: { progress: CollectionProgress })
   const platforms = Object.entries(progress.platforms || {})
 
   return (
-    <details className="group mt-3 rounded-xl border border-card-border bg-surface px-3 py-2 text-xs">
+    <details className="group mt-3 rounded-lg border border-card-border bg-card px-3 py-2 text-xs">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-1.5 font-semibold text-foreground">
           <ChevronDown className="h-3.5 w-3.5 text-muted transition-transform group-open:rotate-180" />

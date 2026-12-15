@@ -34,23 +34,23 @@ export function TrendChart({ data }: TrendChartProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-black text-foreground">7 日趋势</CardTitle>
+        <CardTitle className="font-semibold text-foreground">近 7 天发送与回复</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="h-[200px]">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis dataKey="day" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-              <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} />
+              <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+              <XAxis dataKey="day" stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} width={28} allowDecimals={false} />
               <Tooltip
-                contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '12px', boxShadow: '0 4px 12px hsl(var(--primary) / 0.08)' }}
-                labelStyle={{ color: 'hsl(var(--foreground))', fontWeight: 700 }}
+                contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '6px', boxShadow: 'none' }}
+                labelStyle={{ color: 'hsl(var(--foreground))', fontWeight: 600 }}
                 itemStyle={{ color: 'hsl(var(--muted-foreground))', fontSize: '12px' }}
               />
               <Legend wrapperStyle={{ fontSize: '12px', color: 'hsl(var(--muted-foreground))' }} />
-              <Line type="monotone" dataKey="send" name="发送" stroke="hsl(var(--success))" strokeWidth={2} dot={{ r: 3, fill: 'hsl(var(--success))' }} activeDot={{ r: 5 }} />
-              <Line type="monotone" dataKey="reply" name="回复" stroke="hsl(var(--primary))" strokeWidth={2} dot={{ r: 3, fill: 'hsl(var(--primary))' }} activeDot={{ r: 5 }} />
+              <Line type="linear" dataKey="send" name="发送" stroke="hsl(var(--muted-foreground))" strokeWidth={1.5} dot={{ r: 2.5, fill: 'hsl(var(--muted-foreground))' }} activeDot={{ r: 4 }} />
+              <Line type="linear" dataKey="reply" name="回复" stroke="hsl(var(--primary))" strokeWidth={2} dot={{ r: 2.5, fill: 'hsl(var(--primary))' }} activeDot={{ r: 4 }} />
             </LineChart>
           </ResponsiveContainer>
         </div>

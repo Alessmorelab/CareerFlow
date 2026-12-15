@@ -47,7 +47,7 @@ export function CityMultiSelect({
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <span>已选 {value.length} 个</span>
         {value.map(name => (
-          <button key={name} type="button" onClick={() => toggle(name)} className="rounded-full bg-secondary px-2 py-1 text-primary" title="点击移除">
+          <button key={name} type="button" onClick={() => toggle(name)} className="rounded-[3px] bg-surface-muted px-2 py-1 text-foreground" title="点击移除">
             {name} ×
           </button>
         ))}

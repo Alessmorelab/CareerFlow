@@ -15,7 +15,7 @@ export function ThemeToggle() {
     <div
       role="group"
       aria-label="主题切换"
-      className="flex items-center gap-0.5 rounded-full border border-card-border bg-secondary p-0.5"
+      className="flex items-center gap-0.5 rounded-md border border-card-border p-0.5"
     >
       {OPTIONS.map(({ value, label, Icon }) => (
         <button
@@ -26,9 +26,9 @@ export function ThemeToggle() {
           aria-label={label}
           aria-pressed={mode === value}
           className={cn(
-            'rounded-full p-1.5 transition-colors',
+            'rounded-[3px] p-1.5 transition-colors',
             mode === value
-              ? 'bg-card text-primary shadow-sm'
+              ? 'bg-surface-muted text-foreground'
               : 'text-muted hover:text-foreground'
           )}
         >

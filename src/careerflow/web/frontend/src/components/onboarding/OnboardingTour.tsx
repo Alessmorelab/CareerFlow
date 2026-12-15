@@ -210,18 +210,18 @@ export function OnboardingTour() {
       {highlight && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[51] rounded-xl border-2 border-primary shadow-[0_0_0_4px_hsl(var(--primary)/0.25)]"
+          className="pointer-events-none fixed z-[51] rounded-md border-2 border-primary"
           style={{ left: highlight.x, top: highlight.y, width: highlight.width, height: highlight.height }}
         />
       )}
       <div
         role="dialog"
         aria-label="交互引导"
-        className="fixed z-[52] rounded-2xl border border-primary/40 bg-card p-4 text-foreground shadow-2xl"
+        className="fixed z-[52] rounded-lg border border-card-border bg-card p-4 text-foreground shadow-xl"
         style={{ top: tooltipTop, left: tooltipLeft, width: tooltipWidth }}
       >
         <div className="flex items-start justify-between gap-3">
-          <span className="text-[11px] font-bold text-primary">
+          <span className="text-xs tabular-nums text-muted">
             快速上手 · {index + 1}/{steps.length}
           </span>
           <button
@@ -233,12 +233,12 @@ export function OnboardingTour() {
             <X className="h-4 w-4" />
           </button>
         </div>
-        <h2 className="mt-1 text-base font-bold">{step.title}</h2>
+        <h2 className="mt-1 text-base font-semibold">{step.title}</h2>
         <p className="mt-2 text-sm leading-6 text-muted">{step.body}</p>
         {!highlight && (
           <p className="mt-2 text-xs text-warning">
             当前步骤不在此页。
-            <button type="button" className="ml-1 font-bold underline" onClick={() => navigate(step.route)}>
+            <button type="button" className="ml-1 font-semibold underline" onClick={() => navigate(step.route)}>
               前往当前步骤
             </button>
           </p>
@@ -260,7 +260,7 @@ export function OnboardingTour() {
               type="button"
               onClick={next}
               disabled={step.waitForSave && savePending}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
             >
               下一步
               <ArrowRight className="h-3 w-3" />

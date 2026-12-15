@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, Eye, Pencil, Sparkles } from 'lucide-react'
+import { ChevronDown, Eye, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { OutsourcingBadge } from '@/components/jobs/OutsourcingBadge'
 import type { Job } from '@/types/careerflow'
@@ -77,7 +77,7 @@ export function GreetingReviewCard({
           </span>
           <OutsourcingBadge job={job} />
           <span
-            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+            className={`shrink-0 rounded-[3px] px-2 py-0.5 text-[11px] font-medium ${
               needsSelection ? 'bg-warning-soft text-warning-strong' : 'bg-surface text-muted'
             }`}
           >
@@ -117,13 +117,13 @@ export function GreetingReviewCard({
           {hasPreview ? (
             <div className="grid gap-3 md:grid-cols-2">
               <div
-                className={`rounded-xl border p-3 ${
-                  job.greeting_selection === 'original' || needsSelection
-                    ? 'border-card-border bg-surface'
-                    : 'border-card-border/70 bg-card'
+                className={`rounded-md border p-3 ${
+                  job.greeting_selection === 'original'
+                    ? 'border-primary ring-1 ring-inset ring-primary'
+                    : 'border-card-border'
                 }`}
               >
-                <div className="text-[11px] font-semibold text-muted">原始版本</div>
+                <div className="text-xs text-muted">原版</div>
                 <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-foreground">{original}</p>
                 <Button
                   className="mt-3"
@@ -132,20 +132,17 @@ export function GreetingReviewCard({
                   disabled={saving || busy}
                   onClick={() => void saveSelection('original')}
                 >
-                  保留原文
+                  用原版
                 </Button>
               </div>
               <div
-                className={`rounded-xl border p-3 ${
+                className={`rounded-md border p-3 ${
                   job.greeting_selection === 'optimized' || job.greeting_selection === 'auto_optimized'
-                    ? 'border-primary/40 bg-secondary/40'
-                    : 'border-primary/20 bg-card'
+                    ? 'border-primary ring-1 ring-inset ring-primary'
+                    : 'border-card-border'
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  优化预览
-                </div>
+                <div className="text-xs text-muted">润色版</div>
                 <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-foreground">{optimized}</p>
                 <Button
                   className="mt-3"
@@ -153,7 +150,7 @@ export function GreetingReviewCard({
                   disabled={saving || busy}
                   onClick={() => void saveSelection('optimized')}
                 >
-                  采用优化版
+                  用润色版
                 </Button>
               </div>
             </div>
@@ -167,15 +164,15 @@ export function GreetingReviewCard({
           )}
 
           {hasPreview && !needsSelection && (
-            <div className="rounded-xl border border-primary/30 bg-secondary/30 p-3" aria-label="最终发送版本">
-              <div className="text-[11px] font-semibold text-primary">最终发送版本</div>
+            <div className="rounded-md border-l-[3px] border-primary bg-surface px-3 py-2.5" aria-label="最终发送版本">
+              <div className="text-xs text-muted">将发送</div>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground">{job.greeting}</p>
             </div>
           )}
 
           {editing && (
             <div className="rounded-xl border border-card-border bg-surface p-3">
-              <label className="text-xs font-bold text-foreground" htmlFor={`greeting-edit-${job.id}`}>
+              <label className="text-xs font-semibold text-foreground" htmlFor={`greeting-edit-${job.id}`}>
                 手动编辑最终版本
               </label>
               <textarea
@@ -183,7 +180,7 @@ export function GreetingReviewCard({
                 value={draft}
                 maxLength={300}
                 onChange={event => setDraft(event.target.value)}
-                className="mt-2 min-h-24 w-full resize-y rounded-xl border border-card-border bg-card p-3 text-sm leading-6 text-foreground outline-none focus:border-primary"
+                className="mt-2 min-h-24 w-full resize-y rounded-md border border-input bg-card p-3 text-sm leading-6 text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
               />
               <div className="mt-2 flex items-center justify-between gap-3">
                 <span className="text-xs text-muted">{draft.length}/300</span>
@@ -204,7 +201,7 @@ export function GreetingReviewCard({
           )}
 
           {error && (
-            <p className="rounded-lg bg-danger-soft px-3 py-2 text-xs font-semibold text-danger">{error}</p>
+            <p className="rounded-md bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong">{error}</p>
           )}
 
           <div className="flex flex-wrap gap-2">

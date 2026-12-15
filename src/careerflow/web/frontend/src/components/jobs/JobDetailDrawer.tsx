@@ -5,9 +5,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  FileCheck2,
   Loader2,
-  Sparkles,
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -229,7 +227,7 @@ export function JobDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-black/35"
       onMouseDown={event => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -238,20 +236,20 @@ export function JobDetailDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`岗位详情：${currentJob.company} ${currentJob.title}`}
-        className="flex h-full w-full max-w-2xl flex-col border-l border-card-border bg-card text-foreground shadow-2xl"
+        className="flex h-full w-full max-w-2xl flex-col border-l border-card-border bg-card text-foreground shadow-xl"
       >
         {/* Sticky Drawer Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-card-border bg-surface px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-card-border px-6 py-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-bold text-primary">
+              <span className="rounded-[3px] bg-surface-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
                 {PLATFORM_LABELS[platform] || 'BOSS 直聘'}
                 {isExternalPlatform ? ' · 只读采集' : ''}
               </span>
               <Badge variant={currentJob.status as any}>{getStatusLabel(currentJob.status)}</Badge>
               <OutsourcingBadge job={currentJob} />
             </div>
-            <h2 className="mt-2 truncate text-xl font-black text-foreground">
+            <h2 className="mt-2 truncate text-xl font-semibold text-foreground">
               {currentJob.company} · {currentJob.title}
             </h2>
             <p className="mt-1 text-xs text-muted">
@@ -265,7 +263,7 @@ export function JobDetailDrawer({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {/* Quick Action Strip */}
           <div className="flex flex-wrap items-center gap-2">
             {jobUrl && (
@@ -273,7 +271,7 @@ export function JobDetailDrawer({
                 href={jobUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-card-border bg-surface px-3 text-xs font-semibold text-primary transition-colors hover:bg-secondary"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 {isExternalPlatform ? '前往原平台投递' : '查看原岗位页'}
@@ -305,7 +303,7 @@ export function JobDetailDrawer({
           </div>
 
           {/* Core Metadata Grid */}
-          <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
             <InfoTile label="AI 匹配分" value={currentJob.score ? `${currentJob.score} 分` : '-'} highlight />
             <InfoTile
               label="招聘者"
@@ -330,12 +328,9 @@ export function JobDetailDrawer({
           </div>
 
           {/* AI Score Trace */}
-          <section className="rounded-xl border border-card-border bg-surface p-4" aria-label="AI 评分溯源">
+          <section className="border-t border-card-border pt-5" aria-label="AI 评分溯源">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">AI 评分溯源</h3>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">为什么是这个分数</h3>
               {traceQuery.isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />}
             </div>
             <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">
@@ -352,9 +347,9 @@ export function JobDetailDrawer({
           </section>
 
           {/* Greeting Review & Edit */}
-          <section className="rounded-xl border border-card-border bg-surface p-4" aria-label="招呼语">
+          <section className="border-t border-card-border pt-5" aria-label="招呼语">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-foreground">招呼语</h3>
+              <h3 className="text-sm font-semibold text-foreground">招呼语</h3>
               <div className="flex items-center gap-2">
                 {editing ? (
                   <>
@@ -406,7 +401,7 @@ export function JobDetailDrawer({
             {editing ? (
               <textarea
                 aria-label="编辑招呼语"
-                className="mt-2 w-full rounded-xl border border-card-border bg-card p-3 text-sm leading-6 text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                className="mt-2 w-full rounded-md border border-input bg-card p-3 text-sm leading-6 text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                 rows={4}
                 maxLength={300}
                 value={greeting}
@@ -420,12 +415,9 @@ export function JobDetailDrawer({
           </section>
 
           {/* Tailored Resume Preview & Download */}
-          <section className="rounded-xl border border-card-border bg-surface p-4" aria-label="定制简历">
+          <section className="border-t border-card-border pt-5" aria-label="定制简历">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <FileCheck2 className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">定制简历</h3>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">定制简历</h3>
               <div className="flex flex-wrap items-center gap-2">
                 {currentJob.resume_path && (
                   <Button
@@ -484,9 +476,9 @@ export function JobDetailDrawer({
           <InterviewPreparation key={currentJob.id} job={currentJob} />
 
           {/* Full JD */}
-          <section className="rounded-xl border border-card-border bg-surface p-4" aria-label="完整 JD">
-            <h3 className="text-sm font-bold text-foreground">完整 JD</h3>
-            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-muted">
+          <section className="border-t border-card-border pt-5" aria-label="完整 JD">
+            <h3 className="text-sm font-semibold text-foreground">完整 JD</h3>
+            <p className="mt-2 max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-7 text-foreground/85">
               {currentJob.jd || '暂无 JD 内容'}
             </p>
           </section>
@@ -506,9 +498,9 @@ function InfoTile({
   highlight?: boolean
 }) {
   return (
-    <div className="rounded-xl border border-card-border bg-surface p-3">
-      <div className="text-[11px] text-muted">{label}</div>
-      <div className={`mt-1 truncate text-sm font-bold ${highlight ? 'text-primary' : 'text-foreground'}`}>
+    <div>
+      <div className="text-xs text-muted">{label}</div>
+      <div className={`mt-0.5 truncate text-sm ${highlight ? 'font-semibold tabular-nums text-primary' : 'text-foreground'}`}>
         {value}
       </div>
     </div>

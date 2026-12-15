@@ -26,7 +26,7 @@ export function Slider({ value, onChange, min = 0, max = 100, step = 1, classNam
           background: `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${pct}%, hsl(var(--border)) ${pct}%, hsl(var(--border)) 100%)`
         }}
       />
-      <span className="ml-3 text-sm font-bold text-foreground min-w-[3ch] text-right">{value}</span>
+      <span className="ml-3 text-sm font-semibold text-foreground min-w-[3ch] text-right">{value}</span>
     </div>
   )
 }

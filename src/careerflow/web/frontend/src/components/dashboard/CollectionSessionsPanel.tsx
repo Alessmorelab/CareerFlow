@@ -77,7 +77,7 @@ export function CollectionSessionsPanel() {
   }
   if (!sessions.length && !error) return null
   return <section className="mt-5 border-t border-card-border pt-4" aria-label="持续采集记录">
-    <h3 className="text-sm font-bold">持续采集记录</h3>
+    <h3 className="text-sm font-semibold">持续采集记录</h3>
     {error && <p role="status" className="mt-2 text-xs text-danger">{error}</p>}
     <div className="mt-2 divide-y divide-card-border">{sessions.map(session => {
       const state = session.state

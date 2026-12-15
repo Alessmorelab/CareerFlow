@@ -1,37 +1,28 @@
-import { Search, Bot, MessageSquare, CheckCircle, Send, Eye } from 'lucide-react'
-
 const steps = [
-  { icon: Search, label: '采集', desc: '多平台聚合' },
-  { icon: Bot, label: 'AI 评分', desc: '深度匹配' },
-  { icon: MessageSquare, label: '招呼语', desc: '定制生成' },
-  { icon: CheckCircle, label: '人工确认', desc: '审阅把关' },
-  { icon: Send, label: '低频投递', desc: '风控安全' },
-  { icon: Eye, label: '回复监测', desc: '跟进简历' },
+  { label: '采集', desc: '从招聘平台搜岗位，存进本地' },
+  { label: '评分', desc: '按你的简历和偏好打分' },
+  { label: '写招呼语', desc: '按岗位生成，可以改' },
+  { label: '你来确认', desc: '不确认就不会发' },
+  { label: '慢速投递', desc: '按频控一条条发' },
+  { label: '看回复', desc: 'HR 回消息或要简历时提醒你' },
 ]
 
+/** 还没有任何数据时，用一行流程说明代替空图表。 */
 export function PipelineFlow() {
   return (
-    <div className="rounded-2xl border border-card-border bg-surface p-6">
-      <h3 className="mb-4 text-sm font-bold text-foreground">CareerFlow 智能求职工作流</h3>
-      <div className="grid grid-cols-3 gap-x-3 gap-y-5 lg:grid-cols-6">
+    <section>
+      <h2 className="text-[15px] font-semibold text-foreground">它是怎么工作的</h2>
+      <ol className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
         {steps.map((step, i) => (
-          <div key={step.label} className="relative min-w-0">
-            <div className="flex flex-col items-center">
-              <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl border border-card-border bg-card shadow-sm transition-all hover:border-primary/50 hover:shadow-md">
-                <step.icon className="h-5 w-5 text-primary" />
-              </div>
-              <span className="text-xs font-bold text-foreground">{step.label}</span>
-              <span className="mt-0.5 text-[10px] text-muted">{step.desc}</span>
+          <li key={step.label} className="border-t-2 border-card-border pt-2.5 first:border-primary">
+            <div className="text-sm font-semibold text-foreground">
+              <span className="mr-1.5 tabular-nums text-muted">{i + 1}</span>
+              {step.label}
             </div>
-            {i < steps.length - 1 && (
-              <div className="absolute left-[calc(50%+28px)] right-[calc(-50%+16px)] top-6 hidden h-px bg-card-border lg:block" />
-            )}
-          </div>
+            <p className="mt-0.5 text-[13px] leading-5 text-muted">{step.desc}</p>
+          </li>
         ))}
-      </div>
-      <p className="mt-4 text-xs text-muted">
-        可在上方按需启动全流程、单独采集或单独监测；所有关键投递均需人工确认后执行。
-      </p>
-    </div>
+      </ol>
+    </section>
   )
 }

@@ -61,7 +61,7 @@ export function InterviewPreparation({ job }: { job: Job }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-primary" />
-          <span className="text-sm font-bold text-foreground">面试准备 · 本地 JD 导出</span>
+          <span className="text-sm font-semibold text-foreground">面试准备 · 本地 JD 导出</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" size="sm" disabled={!!dataError} onClick={() => void copyMarkdown()}>

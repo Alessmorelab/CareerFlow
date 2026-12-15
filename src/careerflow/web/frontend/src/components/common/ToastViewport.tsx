@@ -9,10 +9,10 @@ const ICON_MAP: Record<ToastItem['type'], typeof Info> = {
 }
 
 const STYLE_MAP: Record<ToastItem['type'], string> = {
-  success: 'border-success-border bg-card text-foreground [&_.toast-icon]:text-success',
-  error: 'border-danger-border bg-card text-foreground [&_.toast-icon]:text-danger',
-  warning: 'border-warning-border bg-card text-foreground [&_.toast-icon]:text-warning',
-  info: 'border-info-border bg-card text-foreground [&_.toast-icon]:text-info',
+  success: 'border-card-border border-l-success bg-card text-foreground [&_.toast-icon]:text-success',
+  error: 'border-card-border border-l-danger bg-card text-foreground [&_.toast-icon]:text-danger',
+  warning: 'border-card-border border-l-warning bg-card text-foreground [&_.toast-icon]:text-warning',
+  info: 'border-card-border bg-card text-foreground [&_.toast-icon]:text-muted',
 }
 
 export function ToastViewport() {
@@ -33,7 +33,7 @@ export function ToastViewport() {
           <div
             key={item.id}
             role={item.type === 'error' ? 'alert' : 'status'}
-            className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-3.5 shadow-lg transition-all ${STYLE_MAP[item.type]}`}
+            className={`pointer-events-auto flex items-start gap-3 rounded-md border border-l-[3px] p-3.5 shadow-lg transition-all ${STYLE_MAP[item.type]}`}
           >
             <Icon className="toast-icon mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1">

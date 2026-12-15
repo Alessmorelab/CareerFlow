@@ -455,8 +455,8 @@ export default function SettingsPage() {
   if (error || !config) {
     return (
       <div className="flex h-full items-center justify-center">
-        <div className="max-w-md rounded-2xl border border-card-border bg-card p-6 text-center shadow-sm">
-          <div className="text-sm font-bold text-foreground">配置加载失败</div>
+        <div className="max-w-md rounded-lg border border-card-border bg-card p-6 text-center">
+          <div className="text-sm font-semibold text-foreground">配置加载失败</div>
           <p className="mt-2 text-xs leading-6 text-muted">
             请确认 CareerFlow 本地服务已启动（默认监听 127.0.0.1:8686），然后点击重试。
           </p>
@@ -486,11 +486,10 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-8">
       {/* Sticky Top Bar (single natural scroll container via AppShell <main>) */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-card-border bg-card/95 px-4 py-3 shadow-sm backdrop-blur">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="系统配置分组">
+      <div className="sticky -top-3 z-10 -mt-3 flex flex-wrap items-end justify-between gap-3 border-b border-card-border bg-background pt-3 md:-top-6 md:-mt-6 md:pt-6">
+        <div className="-mb-px flex flex-wrap gap-x-6" role="tablist" aria-label="系统配置分组">
           {SETTINGS_TABS.map(tab => {
             const active = activeTab === tab.key
-            const Icon = tab.icon
             return (
               <button
                 key={tab.key}
@@ -499,21 +498,20 @@ export default function SettingsPage() {
                 data-tour={tab.tour}
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                className={`border-b-2 pb-2.5 text-sm transition-colors ${
                   active
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted hover:bg-surface hover:text-foreground'
+                    ? 'border-primary font-semibold text-foreground'
+                    : 'border-transparent text-muted hover:text-foreground'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 {tab.label}
               </button>
             )
           })}
         </div>
 
-        <div className="flex items-center gap-2">
-          {dirty && <span className="text-xs font-medium text-warning">有未保存更改</span>}
+        <div className="flex items-center gap-2 pb-2">
+          {dirty && <span className="text-xs text-warning-strong">有改动未保存</span>}
           {message && (
             <span className={`text-xs font-medium ${message.type === 'success' ? 'text-success' : 'text-danger'}`}>
               {message.text}
@@ -536,7 +534,7 @@ export default function SettingsPage() {
       </div>
 
       {windowError && (
-        <div role="alert" className="rounded-xl border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger">
+        <div role="alert" className="rounded-md border-l-[3px] border-danger bg-danger-soft px-4 py-2.5 text-xs text-danger-strong">
           发送时间窗口配置有误，请前往「评分与风控」修正后再保存：{windowError}
         </div>
       )}
@@ -545,7 +543,7 @@ export default function SettingsPage() {
       {activeTab === 'profile' && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-bold text-foreground">简历与个人求职档案</CardTitle>
+            <CardTitle>简历与个人求职档案</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
             <div data-tour="resume-upload">
@@ -582,7 +580,7 @@ export default function SettingsPage() {
               </Field>
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-card-border bg-surface p-3.5">
+            <div className="flex items-center justify-between gap-3 rounded-md bg-surface px-3.5 py-3">
               <div>
                 <label className="text-xs font-semibold text-foreground">AI 生成招呼语</label>
                 <p className="mt-0.5 text-xs text-muted">关闭后使用下方固定招呼语文案，发送仍需人工确认。</p>
@@ -643,7 +641,7 @@ export default function SettingsPage() {
               </p>
             </Field>
 
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-card-border bg-surface p-3.5">
+            <div className="flex items-center justify-between gap-3 rounded-md bg-surface px-3.5 py-3">
               <div>
                 <label className="text-xs font-semibold text-foreground">接受实习/管培岗位</label>
                 <p className="mt-0.5 text-xs text-muted">开启后会自动放开日薪/面议薪资过滤。</p>
@@ -664,7 +662,7 @@ export default function SettingsPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-card-border bg-surface p-3.5">
+            <div className="flex items-center justify-between gap-3 rounded-md bg-surface px-3.5 py-3">
               <div>
                 <label className="text-xs font-semibold text-foreground">过滤面议/无法解析薪资</label>
                 <p className="mt-0.5 text-xs text-muted">
@@ -707,10 +705,10 @@ export default function SettingsPage() {
       {activeTab === 'platforms' && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-bold text-foreground">多平台搜索与采集配置</CardTitle>
+            <CardTitle>多平台搜索与采集配置</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="rounded-xl border border-info-border bg-info-soft px-3.5 py-2.5 text-xs leading-5 text-info-strong">
+            <p className="border-l-[3px] border-card-border py-0.5 pl-3 text-xs leading-5 text-muted">
               BOSS 直聘支持完整采集、评分、人工确认低频投递与回复监测；智联招聘、前程无忧（51job）与猎聘仅支持只读采集、AI 评分、招呼语生成与人工标记已投，严禁自动发送或监听。
             </p>
 
@@ -745,7 +743,7 @@ export default function SettingsPage() {
                     data-tour={!guidePlatform && platform === 'boss' ? 'search-keywords' : undefined}
                     className="flex items-center justify-between gap-3"
                   >
-                    <label className="flex items-center gap-2 text-sm font-bold text-foreground">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-foreground">
                       <input
                         type="checkbox"
                         checked={enabled}
@@ -754,7 +752,7 @@ export default function SettingsPage() {
                       />
                       {label}
                       {platform !== 'boss' && (
-                        <span className="rounded-full bg-info-soft px-2 py-0.5 text-[10px] font-semibold text-info">
+                        <span className="rounded-[3px] bg-info-soft px-2 py-0.5 text-[11px] font-semibold text-info">
                           只读采集
                         </span>
                       )}
@@ -859,7 +857,7 @@ export default function SettingsPage() {
                       {platform === 'boss' && (
                         <>
                           <div className="space-y-3 border-t border-card-border pt-3">
-                            <label className="flex items-center justify-between text-xs font-bold text-foreground">
+                            <label className="flex items-center justify-between text-xs font-semibold text-foreground">
                               城市低产自动切换策略
                               <Switch
                                 checked={search.city_yield_policy?.enabled ?? true}
@@ -905,7 +903,7 @@ export default function SettingsPage() {
                           </div>
 
                           <div className="space-y-3 rounded-xl border border-card-border bg-card p-3.5">
-                            <p className="text-xs font-bold text-foreground">BOSS 高级搜索筛选（可选）</p>
+                            <p className="text-xs font-semibold text-foreground">BOSS 高级搜索筛选（可选）</p>
                             <div className="grid gap-3 md:grid-cols-2">
                               <Field label="职位类型">
                                 <Select
@@ -954,9 +952,9 @@ export default function SettingsPage() {
                                         key={option}
                                         type="button"
                                         onClick={() => updateBossFilter(search, key, option)}
-                                        className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                                        className={`rounded-[3px] border px-2.5 py-1 text-xs font-semibold transition ${
                                           selected.includes(option)
-                                            ? 'border-primary bg-secondary text-primary'
+                                            ? 'border-primary bg-surface-muted text-foreground'
                                             : 'border-card-border bg-surface text-muted hover:border-primary/40'
                                         }`}
                                       >
@@ -1014,7 +1012,7 @@ export default function SettingsPage() {
                   <option value="boss,zhilian,51job,liepin">BOSS → 智联 → 51job → 猎聘</option>
                 </Select>
               </Field>
-              <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface px-3.5 py-2 text-xs font-semibold text-foreground">
+              <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-2 text-xs font-semibold text-foreground">
                 采集完成后自动执行 AI 评分
                 <Switch
                   checked={config.collection?.auto_score_default ?? false}
@@ -1030,7 +1028,7 @@ export default function SettingsPage() {
       {activeTab === 'ai' && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-bold text-foreground">AI 服务商与模型配置</CardTitle>
+            <CardTitle>AI 服务商与模型配置</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <Field label="AI 服务商" dataTour="ai-fields">
@@ -1066,11 +1064,11 @@ export default function SettingsPage() {
             {needsNewApiKeyForModels && (
               <div
                 role="alert"
-                className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-soft px-3.5 py-2.5 text-xs leading-5 text-warning-strong"
+                className="flex items-start gap-2.5 rounded-md border-l-[3px] border-warning bg-warning-soft px-3.5 py-2.5 text-xs leading-5 text-warning-strong"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
-                  <span className="font-bold">检测到服务地址（Base URL）或服务商已变更：</span>
+                  <span className="font-semibold">检测到服务地址（Base URL）或服务商已变更：</span>
                   为防止已保存密钥泄露到新地址，拉取模型列表前请重新输入对应的 API Key。
                 </div>
               </div>
@@ -1189,7 +1187,7 @@ export default function SettingsPage() {
               </Field>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface p-3.5">
+            <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-3">
               <div>
                 <label className="text-xs font-semibold text-foreground">临界评分二次复核</label>
                 <p className="mt-0.5 text-xs text-muted">默认关闭；开启后会对边界分数岗位多调用一次 AI 复核。</p>
@@ -1201,7 +1199,7 @@ export default function SettingsPage() {
             </div>
 
             {(config.profile?.ai_greeting_enabled ?? true) && (
-              <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface p-3.5">
+              <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-3">
                 <div>
                   <label className="text-xs font-semibold text-foreground">招呼语质量提醒</label>
                   <p className="mt-0.5 text-xs text-muted">仅提供优化建议与预览，不会未经同意自动覆盖文案。</p>
@@ -1214,10 +1212,10 @@ export default function SettingsPage() {
               </div>
             )}
 
-            <div className="rounded-xl border border-card-border bg-surface p-4">
+            <div className="rounded-md bg-surface p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-bold text-foreground">AI 连通性测试</div>
+                  <div className="text-sm font-semibold text-foreground">AI 连通性测试</div>
                   <p className="mt-0.5 text-xs text-muted">检测已保存的密钥、Base URL 与模型端点可用性。</p>
                 </div>
                 <Button variant="secondary" size="sm" onClick={() => void handleAiTest()} disabled={aiTest.testing}>
@@ -1243,7 +1241,7 @@ export default function SettingsPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold text-foreground">AI 评分阈值</CardTitle>
+              <CardTitle>AI 评分阈值</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <Field label={`通过阈值：${config.scoring?.threshold ?? DEFAULT_SCORING_THRESHOLD} 分`}>
@@ -1268,7 +1266,7 @@ export default function SettingsPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold text-foreground">频控与安全策略</CardTitle>
+              <CardTitle>频控与安全策略</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
@@ -1389,7 +1387,7 @@ export default function SettingsPage() {
           {/* Standard Blocked Companies Manager (GET/POST/DELETE /api/config/blocked-companies) */}
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base font-bold text-foreground">屏蔽公司黑名单</CardTitle>
+              <CardTitle>屏蔽公司黑名单</CardTitle>
               <a
                 href="/api/config/download"
                 download="careerflow-config.yaml"
@@ -1431,7 +1429,7 @@ export default function SettingsPage() {
                   {blockedCompanies.map(company => (
                     <span
                       key={company}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-card-border bg-surface px-3 py-1 text-xs font-medium text-foreground"
+                      className="inline-flex items-center gap-1.5 rounded-[3px] border border-card-border bg-surface px-3 py-1 text-xs font-medium text-foreground"
                     >
                       {company}
                       <button
@@ -1459,7 +1457,7 @@ export default function SettingsPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold text-foreground">回复监测设置</CardTitle>
+              <CardTitle>回复监测设置</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
@@ -1505,7 +1503,7 @@ export default function SettingsPage() {
                   onChange={e => updateConfig('monitor.chat_url', e.target.value)}
                 />
               </Field>
-              <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface p-3.5">
+              <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-3">
                 <div>
                   <label className="text-xs font-semibold text-foreground">检测到 HR 问题时自动回复</label>
                   <p className="mt-0.5 text-xs text-muted">
@@ -1522,10 +1520,10 @@ export default function SettingsPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold text-foreground">自动跟进设置</CardTitle>
+              <CardTitle>自动跟进设置</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface p-3.5">
+              <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-3">
                 <label className="text-xs font-semibold text-foreground">启用自动跟进</label>
                 <Switch
                   checked={config.follow_up?.enabled ?? false}
@@ -1541,7 +1539,7 @@ export default function SettingsPage() {
                   max={168}
                 />
               </Field>
-              <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface p-3.5">
+              <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-3">
                 <label className="text-xs font-semibold text-foreground">跳过周末节假日</label>
                 <Switch
                   checked={config.follow_up?.skip_weekends ?? true}

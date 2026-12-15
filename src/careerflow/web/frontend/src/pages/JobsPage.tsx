@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, BriefcaseBusiness, RefreshCw, Send, Trash2 } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { JobsTable } from '@/components/dashboard/JobsTable'
 import { RecycleBinPanel } from '@/components/dashboard/RecycleBinPanel'
@@ -291,7 +291,7 @@ export default function JobsPage() {
     if (!selectedIds.length) return
     const count = selectedIds.length
     const confirmed = await confirmAction({
-      title: `BOSS 一键投递 (${count} 个岗位)`,
+      title: `用 BOSS 投递 ${count} 个岗位？`,
       description: `确认将所选 ${count} 个岗位加入发送队列吗？仅 BOSS 直聘岗位可进入自动发送队列，且受每日额度与发送窗口限制。`,
       confirmText: '确认投递',
     })
@@ -300,7 +300,7 @@ export default function JobsPage() {
       const result = await apiClient.post<{ already_queued_count?: number; queued_count?: number }>(
         '/api/workbench/deliver',
         { job_ids: selectedIds },
-        { silent: true, errorMessage: '一键投递失败' },
+        { silent: true, errorMessage: '投递失败' },
       )
       setSelectedIds([])
       refreshJobs()
@@ -313,7 +313,7 @@ export default function JobsPage() {
             : `已确认投递 ${count} 个岗位`,
       )
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '一键投递失败')
+      toast.error(cause instanceof Error ? cause.message : '投递失败')
     }
   }
 
@@ -439,7 +439,7 @@ export default function JobsPage() {
 
   const startQuickScoring = async () => {
     const confirmed = await confirmAction({
-      title: '启动一键 AI 评分',
+      title: '给未评分的岗位打分',
       description: '将对岗位池中所有未评分或评分失败的岗位启动 AI 评分，可能产生模型调用费用，是否继续？',
       confirmText: '开始评分',
     })
@@ -466,46 +466,34 @@ export default function JobsPage() {
   )
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
-      {/* Header & Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-card-border bg-card px-5 py-4 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-primary">
-            <BriefcaseBusiness className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-foreground">岗位池管理</h2>
-            <p className="text-xs text-muted">
-              多平台岗位聚合、URL 同步多维筛选、AI 评分溯源与安全投递队列
-            </p>
-          </div>
-        </div>
-        <div className="inline-flex rounded-xl border border-card-border bg-surface p-1" role="tablist">
+    <div className="mx-auto max-w-7xl space-y-5 pb-10">
+      {/* Tabs */}
+      <div className="flex border-b border-card-border">
+        <div className="-mb-px flex gap-6" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'pool'}
             onClick={() => handleTabChange('pool')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`border-b-2 pb-2.5 text-sm transition-colors ${
               activeTab === 'pool'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted hover:text-foreground'
+                ? 'border-primary font-semibold text-foreground'
+                : 'border-transparent text-muted hover:text-foreground'
             }`}
           >
-            有效岗位池 ({allTotal})
+            岗位 <span className="tabular-nums text-muted">{allTotal}</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'recycle'}
             onClick={() => handleTabChange('recycle')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`border-b-2 pb-2.5 text-sm transition-colors ${
               activeTab === 'recycle'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted hover:text-foreground'
+                ? 'border-primary font-semibold text-foreground'
+                : 'border-transparent text-muted hover:text-foreground'
             }`}
           >
-            <Trash2 className="h-3.5 w-3.5" />
             回收站{activeTab === 'recycle' && recycleQuery.data ? ` (${recycleQuery.data.total})` : ''}
           </button>
         </div>
@@ -515,7 +503,7 @@ export default function JobsPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <Button variant="ghost" size="sm" onClick={() => handleTabChange('pool')}>
-              返回有效岗位池
+              返回岗位列表
             </Button>
             <Button
               variant="secondary"
@@ -579,7 +567,7 @@ export default function JobsPage() {
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-danger" />
                   <div>
-                    <h3 className="text-lg font-bold text-foreground">确认永久删除</h3>
+                    <h3 className="text-lg font-semibold text-foreground">确认永久删除</h3>
                     <p className="mt-1.5 text-sm leading-6 text-muted">
                       将永久删除 {permanentDeleteIds.length} 条岗位及其历史，无法恢复。存在发送或回复证据的受保护岗位会被后端拒绝。
                     </p>
@@ -612,7 +600,7 @@ export default function JobsPage() {
           )}
         </div>
       ) : (
-        <div className="rounded-2xl border border-card-border bg-card p-5 shadow-sm">
+        <div>
           <JobFilterBar
             filters={filters}
             onChange={handleFiltersChange}
@@ -630,17 +618,16 @@ export default function JobsPage() {
             <Button variant="secondary" size="sm" disabled={!items.length} onClick={toggleCurrentPage}>
               {allPageSelected ? '取消本页' : '选择本页'}
             </Button>
-            <span className="rounded-full bg-secondary px-3 py-1.5 font-semibold text-primary">
-              已选择 {selectedIds.length} 条
-            </span>
+            <span className="px-1 text-sm tabular-nums text-muted">已选 {selectedIds.length} 条</span>
             {selectedIds.length > 0 && (
               <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
                 清空
               </Button>
             )}
             <Button
-              variant="destructive"
+              variant="secondary"
               size="sm"
+              className="text-danger-strong"
               disabled={!selectedIds.length}
               onClick={() => void softDelete(selectedIds)}
             >
@@ -648,10 +635,10 @@ export default function JobsPage() {
             </Button>
             <Button size="sm" disabled={!selectedIds.length} onClick={() => void deliverSelectedJobs()}>
               <Send className="mr-1.5 h-3.5 w-3.5" />
-              BOSS 一键投递
+              投递所选（BOSS）
             </Button>
             <Button size="sm" variant="secondary" onClick={() => void startQuickScoring()} disabled={quickScoring || !total}>
-              {quickScoring ? '启动中…' : '一键 AI 评分'}
+              {quickScoring ? '启动中…' : '给未评分的岗位打分'}
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setShowScoreDialog(true)}>
               评分选项
@@ -673,10 +660,10 @@ export default function JobsPage() {
           </div>
 
           {deliveryTask && (
-            <div className="mb-4 rounded-xl border border-card-border bg-surface p-3.5 text-xs">
+            <div className="mb-4 rounded-md border border-card-border bg-card p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-foreground">BOSS 投递队列状态</span>
-                <span className="rounded-full bg-secondary px-2.5 py-0.5 font-semibold text-primary">
+                <span className="font-semibold text-foreground">BOSS 投递队列</span>
+                <span className="rounded-[3px] bg-surface-muted px-2.5 py-0.5 font-semibold text-foreground">
                   {deliveryTask.status === 'running'
                     ? '处理中'
                     : deliveryTask.status === 'completed'
@@ -695,7 +682,7 @@ export default function JobsPage() {
           )}
 
           {error && (
-            <div role="alert" className="mb-4 rounded-xl border border-danger-border bg-danger-soft px-4 py-3 text-sm text-danger">
+            <div role="alert" className="mb-4 rounded-md border-l-[3px] border-danger bg-danger-soft px-4 py-3 text-sm text-danger-strong">
               {error}
             </div>
           )}
@@ -758,7 +745,7 @@ function ExportMenu({
         aria-label="导出格式"
         value={format}
         onChange={event => setFormat(event.target.value as 'xlsx' | 'csv')}
-        className="h-8 rounded-md border border-card-border bg-card px-2 text-xs text-foreground outline-none focus:border-primary"
+        className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground outline-none focus:border-primary"
       >
         <option value="xlsx">XLSX</option>
         <option value="csv">CSV</option>

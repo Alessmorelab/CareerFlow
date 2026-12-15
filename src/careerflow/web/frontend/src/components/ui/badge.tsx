@@ -2,27 +2,34 @@ import { cn } from '@/lib/utils'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { HTMLAttributes } from 'react'
 
+// 状态标签：方角、无描边。只有三种颜色有含义：绿 = 已投递/已回复，赭 = 等你处理，红 = 失败或拒绝；其余一律中性。
+const neutral = 'bg-surface-muted text-muted'
+const strong = 'bg-surface-muted text-foreground'
+const good = 'bg-success-soft text-success-strong'
+const todo = 'bg-warning-soft text-warning-strong'
+const bad = 'bg-danger-soft text-danger-strong'
+
 const badgeVariants = cva(
-  'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium border',
+  'inline-flex items-center whitespace-nowrap rounded-[3px] px-1.5 py-0.5 text-xs font-medium leading-4',
   {
     variants: {
       variant: {
-        default: 'bg-secondary text-muted border-card-border',
-        pending: 'bg-surface text-muted border-card-border',
-        scored: 'bg-info-soft text-info border-info-border',
-        ready: 'bg-cyan-soft text-cyan border-cyan-border',
-        approved: 'bg-warning-soft text-warning border-warning-border',
-        skipped: 'bg-surface text-muted border-card-border',
-        sent: 'bg-success-soft text-success border-success-border',
-        replied: 'bg-success-soft text-success border-success-border',
-        resume_sent: 'bg-purple-soft text-purple border-purple-border',
-        needs_resume: 'bg-warning-soft text-warning-strong border-warning-border',
-        follow_up_sent: 'bg-sky-soft text-sky border-sky-border',
-        reply_pending: 'bg-warning-soft text-warning border-warning-border',
-        auto_replied: 'bg-success-soft text-success border-success-border',
-        rejected: 'bg-danger-soft text-danger-strong border-danger-border',
-        error: 'bg-danger-soft text-danger-strong border-danger-border',
-        filtered: 'bg-surface text-muted border-card-border',
+        default: neutral,
+        pending: neutral,
+        scored: strong,
+        ready: strong,
+        approved: todo,
+        skipped: neutral,
+        sent: good,
+        replied: good,
+        resume_sent: good,
+        needs_resume: todo,
+        follow_up_sent: strong,
+        reply_pending: todo,
+        auto_replied: good,
+        rejected: bad,
+        error: bad,
+        filtered: neutral,
       },
     },
     defaultVariants: {

@@ -37,11 +37,11 @@ export function ResumeFileCard({
     >
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-bold text-foreground">{info.filename}</div>
+          <div className="truncate text-sm font-semibold text-foreground">{info.filename}</div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
             <span>{resumeSizeLabel(info)}</span>
             {info.uploaded_at ? <span>上传于 {info.uploaded_at}</span> : null}
-            <span className="font-bold text-success">已上传</span>
+            <span className="font-semibold text-success">已上传</span>
             {info.has_original_pdf ? <span>含原 PDF</span> : null}
           </div>
         </div>
