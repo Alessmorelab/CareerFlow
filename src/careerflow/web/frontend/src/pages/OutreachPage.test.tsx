@@ -152,4 +152,45 @@ describe('OutreachPage', () => {
     expect(await screen.findByText(/第二页科技 · 第二页架构师/)).toBeTruthy()
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('offset=20'))).toBe(true)
   })
+
+  it('displays shixiseng readonly badge, opens shixiseng.com external link, and hides auto-reply & auto-resume actions', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const shixisengItem = {
+      id: 301,
+      job_id: 'job-sxs-301',
+      platform: 'shixiseng',
+      job_title: '后端实习生',
+      title: '后端实习生',
+      company: '澄明科技',
+      action: 'reply_pending',
+      category: 'pending_reply',
+      sender: 'hr',
+      detail: '你好，方便发一下简历吗？',
+      url: 'https://www.shixiseng.com/intern/inn_301',
+      created_at: '2026-12-05T10:00:00',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/history?')) {
+        return jsonResponse({ items: [shixisengItem], total: 1, limit: 20, offset: 0 })
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderOutreach()
+    expect(await screen.findByText(/澄明科技 · 后端实习生/)).toBeTruthy()
+    expect(screen.getByText('实习僧 · 只读')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '确认回复' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重试生成简历' })).toBeNull()
+
+    const openPlatformBtn = screen.getByRole('button', { name: '打开原平台' }) as HTMLButtonElement
+    expect(openPlatformBtn.disabled).toBe(false)
+    fireEvent.click(openPlatformBtn)
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://www.shixiseng.com/intern/inn_301',
+      '_blank',
+      'noopener,noreferrer',
+    )
+  })
 })

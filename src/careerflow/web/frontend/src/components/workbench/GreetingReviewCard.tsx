@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react'
 import { ChevronDown, Eye, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { OutsourcingBadge } from '@/components/jobs/OutsourcingBadge'
+import {
+  getPlatformBadgeClassName,
+  getPlatformShortLabel,
+  isReadonlyPlatform,
+} from '@/lib/platforms'
 import type { Job } from '@/types/careerflow'
 
 interface GreetingReviewCardProps {
@@ -10,6 +15,7 @@ interface GreetingReviewCardProps {
   onBusyChange?: (id: string, busy: boolean) => void
   onSelect: (selection: 'original' | 'optimized' | 'edited', greeting?: string) => Promise<void>
   onSend: () => void
+  onMarkManuallySent?: () => void
   onReject: () => void
   onDetail: () => void
 }
@@ -20,6 +26,7 @@ export function GreetingReviewCard({
   onBusyChange,
   onSelect,
   onSend,
+  onMarkManuallySent,
   onReject,
   onDetail,
 }: GreetingReviewCardProps) {
@@ -34,6 +41,7 @@ export function GreetingReviewCard({
     return () => onBusyChange?.(job.id, false)
   }, [job.id, editing, saving, onBusyChange])
 
+  const isReadonly = isReadonlyPlatform(job.source_platform)
   const original = job.greeting_original || job.greeting || ''
   const optimized = job.greeting_optimized || ''
   const hasPreview = Boolean(optimized && optimized !== original)
@@ -75,6 +83,13 @@ export function GreetingReviewCard({
           <span className={`min-w-0 flex-1 text-sm font-semibold text-foreground ${expanded ? 'break-words' : 'truncate'}`}>
             {job.company}｜{job.title}
           </span>
+          {isReadonly && (
+            <span
+              className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+            >
+              {getPlatformShortLabel(job.source_platform)} · 只读
+            </span>
+          )}
           <OutsourcingBadge job={job} />
           <span
             className={`shrink-0 rounded-[3px] px-2 py-0.5 text-[11px] font-medium ${
@@ -204,10 +219,24 @@ export function GreetingReviewCard({
             <p className="rounded-md bg-danger-soft px-3 py-2 text-xs font-medium text-danger-strong">{error}</p>
           )}
 
+          {isReadonly && (
+            <p className="text-xs text-muted">
+              {getPlatformShortLabel(job.source_platform)}为只读平台，不支持自动发送招呼语；可复制文案到原平台投递后标记已投。
+            </p>
+          )}
+
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={needsSelection || editing || saving || busy} onClick={onSend}>
-              发送招呼语
-            </Button>
+            {!isReadonly ? (
+              <Button size="sm" disabled={needsSelection || editing || saving || busy} onClick={onSend}>
+                发送招呼语
+              </Button>
+            ) : (
+              onMarkManuallySent && (
+                <Button size="sm" disabled={saving || busy} onClick={onMarkManuallySent}>
+                  标记已投
+                </Button>
+              )
+            )}
             <Button
               variant="secondary"
               size="sm"

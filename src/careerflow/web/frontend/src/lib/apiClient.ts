@@ -1,6 +1,27 @@
 import { toast } from '@/store/useAppStore'
+import type { AiConfigDraft, FetchAiModelsResponse } from '@/types/careerflow'
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+export function extractApiErrorMessage(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined
+  const record = data as Record<string, unknown>
+  const readText = (key: 'error' | 'detail' | 'message') => {
+    const value = record[key]
+    return typeof value === 'string' && value.trim() ? value.trim() : ''
+  }
+  const errorText = readText('error')
+  const detailText = readText('detail')
+  const messageText = readText('message')
+
+  const parts: string[] = []
+  for (const candidate of [errorText, detailText, messageText]) {
+    if (candidate && !parts.some(existing => existing.includes(candidate))) {
+      parts.push(candidate)
+    }
+  }
+  return parts.length > 0 ? parts.join('；') : undefined
+}
 
 export class ApiError extends Error {
   status: number
@@ -87,10 +108,12 @@ async function parseErrorResponse(res: Response, fallbackMessage: string): Promi
   const messagesDetails = Array.isArray(data.messages)
     ? data.messages.map(String).filter(Boolean).join('；')
     : ''
-  const primaryMessage =
-    typeof data.error === 'string' && data.error.trim()
-      ? data.error.trim()
-      : fallbackMessage
+  const extractedError = extractApiErrorMessage(data)
+  const plainTextFallback =
+    !extractedError && rawText.trim() && !rawText.trim().startsWith('<')
+      ? rawText.trim()
+      : ''
+  const primaryMessage = extractedError || plainTextFallback || fallbackMessage
   const fullMessage = [primaryMessage, blockedDetails, messagesDetails].filter(Boolean).join('；')
   return new ApiError(fullMessage, res.status, code, data)
 }
@@ -183,4 +206,45 @@ export const apiClient = {
   delete: <T = unknown>(url: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) =>
     apiRequest<T>(url, { ...options, method: 'DELETE', body }),
   raw: apiFetchRaw,
+}
+
+const AI_TEXT_FIELDS = ['service', 'provider', 'base_url', 'api_key', 'auth_token'] as const
+
+export function buildAiModelsPayload(ai?: AiConfigDraft | null): AiConfigDraft {
+  const payload: AiConfigDraft = {
+    ...(ai || {}),
+    trust_env: Boolean(ai?.trust_env),
+  }
+  for (const field of AI_TEXT_FIELDS) {
+    if (field in payload && payload[field] == null) {
+      delete payload[field]
+    }
+  }
+  return payload
+}
+
+export async function fetchConfigModels(
+  ai?: AiConfigDraft | null,
+  options?: Omit<ApiRequestOptions, 'method' | 'body'>,
+): Promise<string[]> {
+  const data = await apiClient.post<FetchAiModelsResponse>(
+    '/api/config/models',
+    { ai: buildAiModelsPayload(ai) },
+    {
+      silent: true,
+      errorMessage: '获取模型列表失败',
+      ...options,
+    },
+  )
+  const responseError = extractApiErrorMessage(data)
+  const hasValidModels =
+    Array.isArray(data?.models) && data.models.every((item: unknown) => typeof item === 'string')
+
+  if (responseError && (!hasValidModels || (data.models as string[]).length === 0)) {
+    throw new ApiError(responseError, 200, undefined, data)
+  }
+  if (!hasValidModels) {
+    throw new Error('模型列表格式不正确，可手动填写模型 ID')
+  }
+  return data.models as string[]
 }

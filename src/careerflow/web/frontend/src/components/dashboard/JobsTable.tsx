@@ -4,7 +4,12 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Ban, CheckCircle2, ExternalLink, Eye, Trash2 } from 'lucide-react'
 import { getStatusLabel } from '@/lib/status'
-import { PLATFORM_SHORT_LABELS } from '@/lib/platforms'
+import {
+  getPlatformBadgeClassName,
+  getPlatformShortLabel,
+  isReadonlyPlatform,
+  safePlatformUrl,
+} from '@/lib/platforms'
 import type { Job } from '@/types/careerflow'
 import type { JobSortKey, JobSortOrder } from '@/hooks/useJobSearch'
 
@@ -33,25 +38,7 @@ interface JobsTableProps {
 }
 
 function safeJobUrl(job: Job): string | null {
-  const platform = job.source_platform || 'boss'
-  if (platform !== 'boss' && platform !== 'zhilian' && platform !== '51job' && platform !== 'liepin') return null
-  try {
-    const parsed =
-      platform === 'boss' ? new URL(job.url || '', 'https://www.zhipin.com') : new URL(job.url || '')
-    if (parsed.protocol !== 'https:') return null
-    const rootDomain =
-      platform === 'boss'
-        ? 'zhipin.com'
-        : platform === 'zhilian'
-          ? 'zhaopin.com'
-          : platform === '51job'
-            ? '51job.com'
-            : 'liepin.com'
-    if (parsed.hostname !== rootDomain && !parsed.hostname.endsWith(`.${rootDomain}`)) return null
-    return parsed.toString()
-  } catch {
-    return null
-  }
+  return safePlatformUrl(job.url, job.source_platform)
 }
 
 function statusVariant(status: string) {
@@ -167,10 +154,7 @@ export function JobsTable({
             </thead>
             <tbody>
               {jobs.map(job => {
-                const isExternalPlatform =
-                  job.source_platform === 'zhilian' ||
-                  job.source_platform === '51job' ||
-                  job.source_platform === 'liepin'
+                const isExternalPlatform = isReadonlyPlatform(job.source_platform)
                 const jobUrl = safeJobUrl(job)
                 const alreadySent = ['sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent'].includes(
                   job.status,
@@ -207,8 +191,11 @@ export function JobsTable({
                       </div>
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
                         <span className="truncate text-foreground/80">{job.company}</span>
-                        <span className="shrink-0" title={isExternalPlatform ? '只读平台：在原平台手动投递' : undefined}>
-                          {PLATFORM_SHORT_LABELS[job.source_platform || 'boss'] || 'BOSS'}
+                        <span
+                          className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                          title={isExternalPlatform ? '只读平台：在原平台手动投递' : undefined}
+                        >
+                          {getPlatformShortLabel(job.source_platform)}
                           {isExternalPlatform ? '（只读）' : ''}
                         </span>
                         {job.company_size && <span className="hidden shrink-0 2xl:inline">{job.company_size}</span>}

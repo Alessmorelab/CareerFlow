@@ -13,7 +13,11 @@ import { useJobSearch, type JobSortKey, type JobSortOrder } from '@/hooks/useJob
 import { useBlockedCompanies, CONFIG_SAVED_EVENT } from '@/hooks/useBlockedCompanies'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
-import { PLATFORM_LABELS } from '@/lib/platforms'
+import {
+  getPlatformLabel,
+  isReadonlyPlatform,
+  platformSupportsManualSent,
+} from '@/lib/platforms'
 import { getStatusLabel } from '@/lib/status'
 import {
   EMPTY_JOB_FILTERS,
@@ -238,10 +242,10 @@ export default function JobsPage() {
   }
 
   const markManuallySent = async (job: Job) => {
-    if (job.source_platform !== 'zhilian' && job.source_platform !== '51job' && job.source_platform !== 'liepin') {
+    if (!platformSupportsManualSent(job.source_platform)) {
       return
     }
-    const platformLabel = PLATFORM_LABELS[job.source_platform]
+    const platformLabel = getPlatformLabel(job.source_platform)
     const confirmed = await confirmAction({
       title: `标记为已投递（${platformLabel}）`,
       description: `请确认你已在 ${platformLabel} 手动完成该岗位的投递。此操作仅更新 CareerFlow 本地状态，不会向平台发送任何内容。`,
@@ -287,9 +291,26 @@ export default function JobsPage() {
     }
   }
 
+  const selectedKnownReadonlyIds = useMemo(
+    () =>
+      new Set(
+        items
+          .filter(job => selectedIds.includes(job.id) && isReadonlyPlatform(job.source_platform))
+          .map(job => job.id),
+      ),
+    [items, selectedIds],
+  )
+  const deliverableSelectedIds = useMemo(
+    () => selectedIds.filter(id => !selectedKnownReadonlyIds.has(id)),
+    [selectedIds, selectedKnownReadonlyIds],
+  )
+
   const deliverSelectedJobs = async () => {
-    if (!selectedIds.length) return
-    const count = selectedIds.length
+    if (!deliverableSelectedIds.length) {
+      toast.warning('所选岗位均为只读平台', '请在原平台手动投递后点击“标记已投”。')
+      return
+    }
+    const count = deliverableSelectedIds.length
     const confirmed = await confirmAction({
       title: `用 BOSS 投递 ${count} 个岗位？`,
       description: `确认将所选 ${count} 个岗位加入发送队列吗？仅 BOSS 直聘岗位可进入自动发送队列，且受每日额度与发送窗口限制。`,
@@ -299,10 +320,10 @@ export default function JobsPage() {
     try {
       const result = await apiClient.post<{ already_queued_count?: number; queued_count?: number }>(
         '/api/workbench/deliver',
-        { job_ids: selectedIds },
+        { job_ids: deliverableSelectedIds },
         { silent: true, errorMessage: '投递失败' },
       )
-      setSelectedIds([])
+      setSelectedIds(previous => previous.filter(id => !deliverableSelectedIds.includes(id)))
       refreshJobs()
       void queryClient.invalidateQueries({ queryKey: queryKeys.workbench })
       toast.success(
@@ -633,7 +654,16 @@ export default function JobsPage() {
             >
               移入回收站
             </Button>
-            <Button size="sm" disabled={!selectedIds.length} onClick={() => void deliverSelectedJobs()}>
+            <Button
+              size="sm"
+              disabled={!deliverableSelectedIds.length}
+              title={
+                selectedIds.length > 0 && !deliverableSelectedIds.length
+                  ? '所选岗位均为只读平台，不支持自动投递'
+                  : undefined
+              }
+              onClick={() => void deliverSelectedJobs()}
+            >
               <Send className="mr-1.5 h-3.5 w-3.5" />
               投递所选（BOSS）
             </Button>

@@ -12,12 +12,13 @@ function job(overrides: Partial<Job>): Job {
 
 describe('job multi-select filters', () => {
   it('matches any selected value within a field', () => {
-    const filters: JobFilters = { ...EMPTY_JOB_FILTERS, sourcePlatform: ['boss', 'zhilian'], status: ['ready', 'filtered'] }
+    const filters: JobFilters = { ...EMPTY_JOB_FILTERS, sourcePlatform: ['boss', 'zhilian', 'shixiseng'], status: ['ready', 'filtered'] }
     expect(filterJobs([
       job({ id: 'boss-ready' }),
       job({ id: 'zhilian-filtered', source_platform: 'zhilian', status: 'filtered' }),
+      job({ id: 'shixiseng-ready', source_platform: 'shixiseng' }),
       job({ id: 'liepin-ready', source_platform: 'liepin' }),
-    ], filters).map(item => item.id)).toEqual(['boss-ready', 'zhilian-filtered'])
+    ], filters).map(item => item.id)).toEqual(['boss-ready', 'zhilian-filtered', 'shixiseng-ready'])
   })
 
   it('treats unknown education as an option alongside recognized values', () => {

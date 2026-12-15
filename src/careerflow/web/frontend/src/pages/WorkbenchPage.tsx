@@ -41,6 +41,16 @@ import {
   type JobFilters,
 } from '@/lib/jobFilters'
 import { getStatusLabel } from '@/lib/status'
+import {
+  getPlatformBadgeClassName,
+  getPlatformLabel,
+  getPlatformShortLabel,
+  isReadonlyPlatform,
+  platformSupportsAutoDeliver,
+  platformSupportsAutoResume,
+  platformSupportsManualSent,
+  safePlatformUrl,
+} from '@/lib/platforms'
 import { cn } from '@/lib/utils'
 import { confirmAction, toast } from '@/store/useAppStore'
 import type {
@@ -220,9 +230,17 @@ export default function WorkbenchPage() {
     [todayJobs, effectiveTodayFilters],
   )
   const visibleJobIds = useMemo(() => new Set(filteredTodayJobs.map(job => job.id)), [filteredTodayJobs])
+  const todayJobsById = useMemo(() => new Map(todayJobs.map(job => [job.id, job])), [todayJobs])
   const actionableSelected = useMemo(
     () => selected.filter(id => visibleJobIds.has(id)),
     [selected, visibleJobIds],
+  )
+  const deliverableSelected = useMemo(
+    () =>
+      actionableSelected.filter(id =>
+        platformSupportsAutoDeliver(todayJobsById.get(id)?.source_platform),
+      ),
+    [actionableSelected, todayJobsById],
   )
 
   useEffect(() => {
@@ -255,8 +273,15 @@ export default function WorkbenchPage() {
 
   const visibleTask = activeTask || lastTask
   const pendingGreetingJobs = workbench.pending_greetings
-  const reviewedGreetingJobs = pendingGreetingJobs.filter(job => job.greeting_selection !== 'pending')
-  const pendingGreetingReviewCount = pendingGreetingJobs.length - reviewedGreetingJobs.length
+  const reviewedGreetingJobs = pendingGreetingJobs.filter(
+    job => job.greeting_selection !== 'pending' && platformSupportsAutoDeliver(job.source_platform),
+  )
+  const pendingGreetingReviewCount = pendingGreetingJobs.filter(
+    job => job.greeting_selection === 'pending' && platformSupportsAutoDeliver(job.source_platform),
+  ).length
+  const retryableSendErrors = workbench.send_errors.filter(job =>
+    platformSupportsAutoDeliver(job.source_platform),
+  )
   const greetTaskRunning =
     activeTask != null &&
     activeTask.mode === 'greet' &&
@@ -392,33 +417,69 @@ export default function WorkbenchPage() {
   }
 
   const confirmDeliver = async (ids: string[]) => {
-    if (!ids.length) return
+    const deliverableIds = ids.filter(id => {
+      const job = todayJobsById.get(id)
+      return !job || platformSupportsAutoDeliver(job.source_platform)
+    })
+    if (!deliverableIds.length) {
+      toast.warning('所选岗位均为只读平台', '请在原平台手动投递后点击“标记已投”。')
+      return
+    }
     const confirmed = await confirmAction({
-      title: `确认投递 ${ids.length} 个岗位`,
-      description: `确认将所选 ${ids.length} 个岗位加入投递/打招呼队列吗？发送受每日额度与发送时间窗口限制。`,
+      title: `确认投递 ${deliverableIds.length} 个岗位`,
+      description: `确认将所选 ${deliverableIds.length} 个岗位加入投递/打招呼队列吗？发送受每日额度与发送时间窗口限制。`,
       confirmText: '确认投递',
     })
     if (!confirmed) return
     try {
       const data = await apiClient.post<{ already_queued_count?: number; queued_count?: number }>(
         '/api/workbench/deliver',
-        { job_ids: ids },
+        { job_ids: deliverableIds },
         { silent: true, errorMessage: '投递失败' },
       )
-      if (!ids.some(id => workbench.send_errors.some(job => job.id === id))) {
-        setConfirmedDeliveryIds(prev => new Set([...prev, ...ids]))
+      if (!deliverableIds.some(id => workbench.send_errors.some(job => job.id === id))) {
+        setConfirmedDeliveryIds(prev => new Set([...prev, ...deliverableIds]))
       }
-      setSelected(prev => prev.filter(id => !ids.includes(id)))
+      setSelected(prev => prev.filter(id => !deliverableIds.includes(id)))
       await refresh()
       toast.success(
-        data?.already_queued_count === ids.length
-          ? `所选 ${ids.length} 个岗位已在发送队列中`
+        data?.already_queued_count === deliverableIds.length
+          ? `所选 ${deliverableIds.length} 个岗位已在发送队列中`
           : data?.queued_count
             ? `已追加 ${data.queued_count} 个岗位到发送队列`
-            : `已确认投递 ${ids.length} 个岗位`,
+            : `已确认投递 ${deliverableIds.length} 个岗位`,
       )
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '投递失败')
+    }
+  }
+
+  const markManuallySent = async (job: Job) => {
+    if (!platformSupportsManualSent(job.source_platform)) return
+    const platformLabel = getPlatformLabel(job.source_platform)
+    const confirmed = await confirmAction({
+      title: `标记为已投递（${platformLabel}）`,
+      description: `请确认你已在 ${platformLabel} 手动完成该岗位的投递。此操作仅更新 CareerFlow 本地状态，不会向平台发送任何内容。`,
+      confirmText: '确认已投递',
+    })
+    if (!confirmed) return
+    try {
+      const result = await apiClient.post<{ affected_count?: number }>(
+        '/api/jobs/manual-sent',
+        { job_ids: [job.id], confirmed: true },
+        { silent: true, errorMessage: '标记已发送失败' },
+      )
+      setConfirmedDeliveryIds(prev => new Set([...prev, job.id]))
+      setSelected(prev => prev.filter(id => id !== job.id))
+      await refresh()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobDetail(job.id) })
+      toast.success(
+        result?.affected_count
+          ? `已将 ${platformLabel} 岗位标记为“已发送”`
+          : '该岗位此前已标记为“已发送”',
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '标记失败')
     }
   }
 
@@ -858,38 +919,52 @@ export default function WorkbenchPage() {
           </div>
           {workbench.needs_resume.length > 0 && (
             <div className="mt-3 divide-y divide-card-border rounded-lg border border-card-border bg-card px-4">
-              {workbench.needs_resume.slice(0, 6).map(job => (
-                <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-foreground">
-                    <span>
-                      {job.company}｜{job.title}
+              {workbench.needs_resume.slice(0, 6).map(job => {
+                const isReadonly = isReadonlyPlatform(job.source_platform)
+                const canResumeSend = platformSupportsAutoResume(job.source_platform)
+                const targetUrl = safePlatformUrl(job.url, job.source_platform)
+                return (
+                  <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                      <span>
+                        {job.company}｜{job.title}
+                      </span>
+                      {isReadonly && (
+                        <span
+                          className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                        >
+                          {getPlatformShortLabel(job.source_platform)} · 只读
+                        </span>
+                      )}
+                      <OutsourcingBadge job={job} />
                     </span>
-                    <OutsourcingBadge job={job} />
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={!job.url}
-                      onClick={() => window.open(job.url, '_blank', 'noopener,noreferrer')}
-                    >
-                      <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                      打开岗位
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => window.open(`/api/jobs/${job.id}/resume/download`, '_blank')}
-                    >
-                      <Download className="mr-1 h-3.5 w-3.5" />
-                      下载简历
-                    </Button>
-                    <Button variant="secondary" size="sm" onClick={() => void markResumeSent(job)}>
-                      标记已发送
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!targetUrl}
+                        onClick={() => targetUrl && window.open(targetUrl, '_blank', 'noopener,noreferrer')}
+                      >
+                        <ExternalLink className="mr-1 h-3.5 w-3.5" />
+                        打开岗位
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => window.open(`/api/jobs/${job.id}/resume/download`, '_blank')}
+                      >
+                        <Download className="mr-1 h-3.5 w-3.5" />
+                        下载简历
+                      </Button>
+                      {canResumeSend && (
+                        <Button variant="secondary" size="sm" onClick={() => void markResumeSent(job)}>
+                          标记已发送
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </details>
@@ -909,12 +984,15 @@ export default function WorkbenchPage() {
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
-                disabled={workbench.send_errors.some(job => sendingGreetingIds.has(job.id))}
-                onClick={() => void sendReadyGreetings(workbench.send_errors.map(job => job.id))}
+                disabled={
+                  retryableSendErrors.length === 0 ||
+                  retryableSendErrors.some(job => sendingGreetingIds.has(job.id))
+                }
+                onClick={() => void sendReadyGreetings(retryableSendErrors.map(job => job.id))}
               >
-                {workbench.send_errors.some(job => sendingGreetingIds.has(job.id))
+                {retryableSendErrors.some(job => sendingGreetingIds.has(job.id))
                   ? '重新发送中…'
-                  : `重试全部 ${workbench.send_errors.length} 个`}
+                  : `重试全部 ${retryableSendErrors.length} 个`}
               </Button>
               <Button
                 variant="secondary"
@@ -926,7 +1004,9 @@ export default function WorkbenchPage() {
             </div>
           </div>
           <div className="divide-y divide-card-border rounded-lg border border-card-border border-l-danger border-l-[3px] bg-card">
-            {workbench.send_errors.map(job => (
+            {workbench.send_errors.map(job => {
+              const isReadonly = isReadonlyPlatform(job.source_platform)
+              return (
               <div key={job.id} className="p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -934,6 +1014,13 @@ export default function WorkbenchPage() {
                       <span>
                         {job.company}｜{job.title}
                       </span>
+                      {isReadonly && (
+                        <span
+                          className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                        >
+                          {getPlatformShortLabel(job.source_platform)} · 只读
+                        </span>
+                      )}
                       <OutsourcingBadge job={job} />
                     </div>
                     <div className="mt-1 text-sm text-danger-strong">
@@ -945,13 +1032,15 @@ export default function WorkbenchPage() {
                   {job.greeting || '招呼语已生成，等待重新发送。'}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    disabled={sendingGreetingIds.has(job.id)}
-                    onClick={() => void sendReadyGreetings([job.id])}
-                  >
-                    {sendingGreetingIds.has(job.id) ? '重试中…' : '重新发送'}
-                  </Button>
+                  {!isReadonly && (
+                    <Button
+                      size="sm"
+                      disabled={sendingGreetingIds.has(job.id)}
+                      onClick={() => void sendReadyGreetings([job.id])}
+                    >
+                      {sendingGreetingIds.has(job.id) ? '重试中…' : '重新发送'}
+                    </Button>
+                  )}
                   <Button variant="secondary" size="sm" onClick={() => void rejectSelectedJobs([job.id])}>
                     放弃
                   </Button>
@@ -961,7 +1050,8 @@ export default function WorkbenchPage() {
                   </Button>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </section>
       )}
@@ -1014,6 +1104,11 @@ export default function WorkbenchPage() {
                 onBusyChange={onGreetingBusyChange}
                 onSelect={(selection, greeting) => selectGreeting(job, selection, greeting)}
                 onSend={() => void sendReadyGreetings([job.id])}
+                onMarkManuallySent={
+                  platformSupportsManualSent(job.source_platform)
+                    ? () => void markManuallySent(job)
+                    : undefined
+                }
                 onReject={() => void rejectSelectedJobs([job.id])}
                 onDetail={() => setSelectedJob(job)}
               />
@@ -1064,10 +1159,15 @@ export default function WorkbenchPage() {
             </Button>
             <Button
               size="sm"
-              disabled={!actionableSelected.length}
-              onClick={() => void confirmDeliver(actionableSelected)}
+              disabled={!deliverableSelected.length}
+              title={
+                actionableSelected.length > 0 && !deliverableSelected.length
+                  ? '所选岗位均为只读平台，不支持自动投递'
+                  : undefined
+              }
+              onClick={() => void confirmDeliver(deliverableSelected)}
             >
-              投递已选 ({actionableSelected.length})
+              投递已选 ({deliverableSelected.length})
             </Button>
           </div>
         </div>
@@ -1090,6 +1190,7 @@ export default function WorkbenchPage() {
           <div className="pb-2 pt-1">
             <JobFilterBar
               compact
+              showSource
               filters={todayFilters}
               onChange={setTodayFilters}
               onReset={() => setTodayFilters({ ...EMPTY_JOB_FILTERS })}
@@ -1105,6 +1206,11 @@ export default function WorkbenchPage() {
           <ul className="divide-y divide-card-border rounded-lg border border-card-border bg-card">
             {filteredTodayJobs.map(job => {
               const isSelected = selected.includes(job.id)
+              const isReadonly = isReadonlyPlatform(job.source_platform)
+              const targetUrl = safePlatformUrl(job.url, job.source_platform)
+              const alreadySent = ['sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent'].includes(
+                job.status,
+              )
               return (
                 <li
                   key={job.id}
@@ -1132,6 +1238,13 @@ export default function WorkbenchPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-semibold text-foreground">{job.title}</span>
+                      <span
+                        className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                        title={isReadonly ? '只读平台：在原平台手动投递' : undefined}
+                      >
+                        {getPlatformShortLabel(job.source_platform)}
+                        {isReadonly ? '（只读）' : ''}
+                      </span>
                       <OutsourcingBadge job={job} />
                     </div>
                     <div className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted">
@@ -1151,13 +1264,23 @@ export default function WorkbenchPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={!job.url}
-                      onClick={() => window.open(job.url, '_blank', 'noopener,noreferrer')}
+                      disabled={!targetUrl}
+                      onClick={() => targetUrl && window.open(targetUrl, '_blank', 'noopener,noreferrer')}
                       title="在招聘平台打开"
                     >
                       <ExternalLink className="mr-1 h-3.5 w-3.5" />
                       原帖
                     </Button>
+                    {isReadonly && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={alreadySent}
+                        onClick={() => void markManuallySent(job)}
+                      >
+                        {alreadySent ? '已投' : '标记已投'}
+                      </Button>
+                    )}
                     <Button variant="ghost" size="sm" onClick={() => void rejectSelectedJobs([job.id])}>
                       放弃
                     </Button>
@@ -1205,6 +1328,7 @@ export default function WorkbenchPage() {
         job={selectedJob}
         onClose={() => setSelectedJob(null)}
         onChanged={() => void refresh()}
+        onMarkManuallySent={job => markManuallySent(job)}
       />
 
       <CollectJobsDialog

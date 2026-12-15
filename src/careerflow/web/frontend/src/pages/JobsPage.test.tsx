@@ -186,4 +186,110 @@ describe('JobsPage', () => {
 
     meta.remove()
   })
+
+  it('supports shixiseng filtering, badge display, manual_sent action, and blocks auto-delivery & auto-resume actions', async () => {
+    const shixisengJob = {
+      id: 'job-sxs-1',
+      source_platform: 'shixiseng',
+      company: '青藤实验室',
+      title: '前端开发实习生',
+      salary: '300-400/天',
+      city: '北京',
+      education: '本科',
+      recruitment_type: 'campus',
+      score: 89,
+      score_reason: 'React 技术栈高度匹配',
+      jd: '参与前端业务组件开发',
+      greeting: '您好，我对前端开发实习生岗位非常感兴趣',
+      status: 'needs_resume',
+      hr_name: '王同学',
+      hr_title: '招聘实习生',
+      hr_active: '今日活跃',
+      company_size: '100-499人',
+      company_industry: '互联网',
+      url: 'https://www.shixiseng.com/intern/inn_998877',
+      created_at: '2026-12-05T08:00:00Z',
+    }
+    const readyShixisengJob = { ...shixisengJob, id: 'job-sxs-2', title: 'AI 工程实习生', status: 'ready' }
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/config/blocked-companies') {
+        return jsonResponse({ companies: [] })
+      }
+      if (url.startsWith('/api/jobs/search')) {
+        return jsonResponse({
+          items: [readyShixisengJob, shixisengJob],
+          total: 2,
+          all_total: 2,
+          city_options: ['北京'],
+        })
+      }
+      if (url === '/api/jobs/job-sxs-1') {
+        return jsonResponse(shixisengJob)
+      }
+      if (url === '/api/jobs/job-sxs-1/score-trace') {
+        return jsonResponse({ job_id: 'job-sxs-1', state: 'unavailable' })
+      }
+      if (url === '/api/jobs/job-sxs-1/outreach-resume') {
+        return jsonResponse({ status: 'missing', markdown: '' })
+      }
+      if (url === '/api/jobs/manual-sent' && init?.method === 'POST') {
+        return jsonResponse({ affected_count: 1 })
+      }
+      if (url === '/api/workbench') {
+        return jsonResponse({
+          funnel: {},
+          funnel_today: {},
+          pending_confirmation: [],
+          pending_greetings: [],
+          send_errors: [],
+          needs_resume: [],
+          send_quota: { daily_limit: 30, sent: 0, remaining: 30, exhausted: false },
+          task: null,
+          last_task: null,
+        })
+      }
+      return jsonResponse({})
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderJobs('/jobs?platform=shixiseng')
+    expect(await screen.findByText('AI 工程实习生')).toBeTruthy()
+    expect(screen.getAllByText('实习僧（只读）').length).toBeGreaterThanOrEqual(2)
+
+    // Verify search request carried shixiseng platform filter
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/api/jobs/search') && String(url).includes('platform=shixiseng')),
+    ).toBe(true)
+
+    // Selecting a shixiseng job disables auto-delivery button
+    fireEvent.click(screen.getByLabelText('选择 青藤实验室 AI 工程实习生'))
+    const deliverBtn = screen.getByRole('button', { name: '投递所选（BOSS）' }) as HTMLButtonElement
+    expect(deliverBtn.disabled).toBe(true)
+
+    // Row action allows manual_sent
+    fireEvent.click(screen.getByRole('button', { name: '标记已投' }))
+    expect(screen.getByRole('alertdialog').textContent).toContain('标记为已投递（实习僧）')
+    fireEvent.click(screen.getByRole('button', { name: '确认已投递' }))
+    await waitFor(() => {
+      const manualCall = fetchMock.mock.calls.find(
+        ([url, init]) => String(url) === '/api/jobs/manual-sent' && init?.method === 'POST',
+      )
+      expect(manualCall).toBeTruthy()
+      expect(JSON.parse(String(manualCall?.[1]?.body))).toEqual({
+        job_ids: ['job-sxs-2'],
+        confirmed: true,
+      })
+    })
+
+    // Detail drawer for shixiseng job shows safe shixiseng link and hides auto-resume send button
+    const detailButtons = screen.getAllByRole('button', { name: '详情' })
+    fireEvent.click(detailButtons[1])
+    expect(await screen.findByText('实习僧 · 只读采集')).toBeTruthy()
+    const externalLink = screen.getByRole('link', { name: '前往原平台投递' }) as HTMLAnchorElement
+    expect(externalLink.href).toBe('https://www.shixiseng.com/intern/inn_998877')
+    expect(screen.queryByRole('button', { name: '标记已发送' })).toBeNull()
+  })
 })
