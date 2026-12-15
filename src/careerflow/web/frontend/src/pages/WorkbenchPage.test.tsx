@@ -124,7 +124,7 @@ describe('WorkbenchPage', () => {
     // Structured stage progress & safety lock banner
     expect(await screen.findByText('正在进行 AI 评分 (12/40)')).toBeTruthy()
     expect(screen.getByText('12 / 40 (30%)')).toBeTruthy()
-    expect(screen.getByText('平台风控冷却锁生效中')).toBeTruthy()
+    expect(screen.getByText('平台风控冷却中，自动任务已暂停')).toBeTruthy()
 
     // Collapsible log drawer
     fireEvent.click(screen.getByRole('button', { name: /查看实时日志/ }))
@@ -146,5 +146,113 @@ describe('WorkbenchPage', () => {
         ),
       ).toBe(true),
     )
+  })
+
+  it('enforces shixiseng readonly gates on workbench: allows manual_sent and hides auto-send greeting & auto-resume actions', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/health') {
+        return jsonResponse({ ok: true, status: 'ok', active_task: null, safety_lock: null })
+      }
+      if (url === '/api/workbench') {
+        return jsonResponse({
+          funnel: { 采集总数: 10, 初筛通过: 5, AI评分: 4, 发送: 1, 回复: 0 },
+          funnel_today: { 采集总数: 3, 初筛通过: 2, AI评分: 2, 发送: 0, 回复: 0 },
+          pending_confirmation: [
+            {
+              id: 'sxs-ready-1',
+              source_platform: 'shixiseng',
+              company: '禾木互动',
+              title: '前端实习生',
+              salary: '250-350/天',
+              city: '北京',
+              score: 90,
+              score_reason: '匹配前端实习要求',
+              status: 'ready',
+              hr_active: '今日活跃',
+              url: 'https://www.shixiseng.com/intern/inn_111',
+              created_at: '2026-12-05T08:00:00Z',
+            },
+          ],
+          pending_greetings: [
+            {
+              id: 'sxs-greet-1',
+              source_platform: 'shixiseng',
+              company: '禾木互动',
+              title: '产品实习生',
+              salary: '200-300/天',
+              city: '上海',
+              score: 85,
+              status: 'approved',
+              greeting: '您好，我对产品实习生岗位很感兴趣',
+              greeting_selection: 'original',
+              url: 'https://www.shixiseng.com/intern/inn_222',
+              created_at: '2026-12-05T08:10:00Z',
+            },
+          ],
+          send_errors: [],
+          needs_resume: [
+            {
+              id: 'sxs-resume-1',
+              source_platform: 'shixiseng',
+              company: '禾木互动',
+              title: '设计实习生',
+              salary: '200/天',
+              city: '杭州',
+              score: 82,
+              status: 'needs_resume',
+              url: 'https://www.shixiseng.com/intern/inn_333',
+              created_at: '2026-12-05T08:20:00Z',
+            },
+          ],
+          send_quota: { daily_limit: 30, sent: 0, remaining: 30, exhausted: false },
+          active_task: null,
+          task: null,
+          last_task: null,
+        })
+      }
+      if (url === '/api/jobs/manual-sent' && init?.method === 'POST') {
+        return jsonResponse({ affected_count: 1 })
+      }
+      if (url.startsWith('/api/activity') || url.startsWith('/api/top-companies') || url.startsWith('/api/collection/sessions')) {
+        return jsonResponse([])
+      }
+      if (url.startsWith('/api/history')) {
+        return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 })
+      }
+      return jsonResponse({})
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    renderWorkbench()
+
+    expect(await screen.findByText('前端实习生')).toBeTruthy()
+    expect(screen.getByText('实习僧（只读）')).toBeTruthy()
+
+    // Selecting shixiseng job keeps auto-deliver button disabled
+    fireEvent.click(screen.getByLabelText('选择 禾木互动 前端实习生'))
+    const deliverSelectedBtn = screen.getByRole('button', { name: '投递已选 (0)' }) as HTMLButtonElement
+    expect(deliverSelectedBtn.disabled).toBe(true)
+
+    // Pending greetings card for shixiseng hides auto-send greeting button
+    fireEvent.click(screen.getByRole('button', { name: /展开招呼语：禾木互动｜产品实习生/ }))
+    expect(screen.queryByRole('button', { name: '发送招呼语' })).toBeNull()
+    expect((screen.getByRole('button', { name: '发送已确认 0 条' }) as HTMLButtonElement).disabled).toBe(true)
+
+    // Needs resume section hides resume send mark button for shixiseng
+    expect(screen.queryByRole('button', { name: '标记已发送' })).toBeNull()
+
+    // Manual sent button works and posts /api/jobs/manual-sent
+    const manualButtons = screen.getAllByRole('button', { name: '标记已投' })
+    fireEvent.click(manualButtons[manualButtons.length - 1])
+    expect(screen.getByRole('alertdialog').textContent).toContain('标记为已投递（实习僧）')
+    fireEvent.click(screen.getByRole('button', { name: '确认已投递' }))
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => String(url) === '/api/jobs/manual-sent' && init?.method === 'POST',
+        ),
+      ).toBe(true)
+    })
   })
 })

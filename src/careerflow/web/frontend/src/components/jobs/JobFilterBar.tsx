@@ -5,6 +5,7 @@ import { Select } from '@/components/ui/select'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { cn } from '@/lib/utils'
 import { STATUS_LABELS } from '@/lib/status'
+import { PLATFORM_FILTER_OPTIONS } from '@/lib/platforms'
 import { hasActiveJobFilters, type JobFilters } from '@/lib/jobFilters'
 
 interface JobFilterBarProps {
@@ -69,12 +70,7 @@ export function JobFilterBar({
             value={filters.sourcePlatform}
             onChange={value => updateMulti('sourcePlatform', value)}
             placeholder="来源平台：全部"
-            options={[
-              { value: 'boss', label: 'BOSS 直聘' },
-              { value: 'zhilian', label: '智联招聘' },
-              { value: '51job', label: '前程无忧 (51job)' },
-              { value: 'liepin', label: '猎聘' },
-            ]}
+            options={PLATFORM_FILTER_OPTIONS}
           />
         )}
 

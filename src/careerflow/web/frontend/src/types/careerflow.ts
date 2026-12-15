@@ -27,11 +27,38 @@ export interface TopCompany {
   job_count: number
 }
 
+export interface AiConfigDraft {
+  service?: string
+  provider?: string
+  base_url?: string
+  model?: string
+  api_key?: string
+  auth_token?: string
+  api_key_masked?: string
+  auth_token_masked?: string
+  clear_credentials?: boolean
+  trust_env?: boolean
+  thinking?: string
+  thinking_budget?: number
+  timeout_seconds?: number
+  scoring_concurrency?: number
+  scoring_second_review?: boolean
+  greeting_style_suggestions?: boolean
+  [key: string]: unknown
+}
+
+export interface FetchAiModelsResponse {
+  models?: unknown
+  error?: string
+  detail?: string
+  message?: string
+}
+
 export interface Job {
   id: string
   employment_type?: string
   employment_review?: string
-  source_platform?: 'boss' | 'zhilian' | '51job' | 'liepin' | string
+  source_platform?: 'boss' | 'zhilian' | '51job' | 'liepin' | 'shixiseng' | string
   source_job_id?: string | null
   source_keyword?: string | null
   source_city_code?: string | null

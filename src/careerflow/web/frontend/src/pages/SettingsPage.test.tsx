@@ -144,4 +144,173 @@ describe('SettingsPage', () => {
     const followUpInput = screen.getByDisplayValue('48') as HTMLInputElement
     expect(followUpInput).toBeTruthy()
   })
+
+  it('forwards draft ai with boolean trust_env to /api/config/models, surfaces backend errors, and allows manual model ID save on failure or empty list', async () => {
+    let savedConfig: Record<string, any> = {
+      profile: { education: '本科', ai_greeting_enabled: true },
+      ai: {
+        service: 'deepseek',
+        provider: 'openai_compatible',
+        base_url: 'https://api.deepseek.com',
+        model: 'deepseek-chat',
+        api_key_masked: 'sk-****1234',
+        trust_env: false,
+      },
+      scoring: {},
+      throttle: {},
+      follow_up: {},
+      monitor: {},
+    }
+    let modelsAttempt = 0
+    const postedModelsBodies: Array<Record<string, any>> = []
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/config') {
+        if (init?.method === 'POST') {
+          savedConfig = JSON.parse(String(init.body))
+          return jsonResponse({ success: true })
+        }
+        return jsonResponse(savedConfig)
+      }
+      if (url.startsWith('/api/config/blocked-companies')) {
+        return jsonResponse({ companies: [] })
+      }
+      if (url.startsWith('/api/cities')) {
+        return jsonResponse({ ok: true, cities: [] })
+      }
+      if (url === '/api/resume') {
+        return jsonResponse(null)
+      }
+      if (url === '/api/config/models') {
+        postedModelsBodies.push(JSON.parse(String(init?.body)))
+        modelsAttempt += 1
+        if (modelsAttempt === 1) {
+          return jsonResponse({ detail: '上游网关 502：代理拒绝连接' }, 502)
+        }
+        return jsonResponse({ models: [] }, 200)
+      }
+      return jsonResponse({})
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    renderSettings('/settings?tab=ai')
+
+    expect(await screen.findByText('AI 服务商与模型配置')).toBeTruthy()
+
+    // Toggle trust_env switch ON and fetch models -> backend fails with detail
+    const trustEnvSwitch = screen.getByRole('switch', { name: '使用系统代理和证书环境变量' })
+    expect(trustEnvSwitch.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(trustEnvSwitch)
+    expect(trustEnvSwitch.getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: '获取模型列表' }))
+    expect(await screen.findByText('上游网关 502：代理拒绝连接')).toBeTruthy()
+    expect(postedModelsBodies[0]).toMatchObject({
+      ai: {
+        service: 'deepseek',
+        provider: 'openai_compatible',
+        base_url: 'https://api.deepseek.com',
+        trust_env: true,
+      },
+    })
+
+    // Failure must NOT block manual model ID input or saving config
+    const modelInput = screen.getByLabelText('模型名称') as HTMLInputElement
+    expect(modelInput.disabled).toBe(false)
+    fireEvent.change(modelInput, { target: { value: 'custom-deepseek-v3' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+
+    await waitFor(() => {
+      expect(savedConfig.ai.model).toBe('custom-deepseek-v3')
+      expect(savedConfig.ai.trust_env).toBe(true)
+    })
+
+    // Toggle trust_env OFF and return empty models list -> still allows manual entry and save
+    fireEvent.click(screen.getByRole('switch', { name: '使用系统代理和证书环境变量' }))
+    fireEvent.click(screen.getByRole('button', { name: '获取模型列表' }))
+    expect(await screen.findByText(/服务商未返回可用模型/)).toBeTruthy()
+    expect(postedModelsBodies[1].ai.trust_env).toBe(false)
+
+    fireEvent.change(screen.getByLabelText('模型名称'), { target: { value: 'manual-fallback-model' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => {
+      expect(savedConfig.ai.model).toBe('manual-fallback-model')
+      expect(savedConfig.ai.trust_env).toBe(false)
+    })
+  })
+
+  it('safely handles legacy config without shixiseng, falls back to general cities when shixiseng city API fails, and saves shixiseng search config', async () => {
+    let savedConfig: Record<string, any> = {
+      profile: { education: '本科', ai_greeting_enabled: true, target_cities: ['北京'] },
+      platforms: {
+        boss: { enabled: true, search: { keywords: ['前端'], cities: ['北京'], max_pages: 3 } },
+      },
+      collection: { default_order: ['boss'] },
+      ai: { service: 'anthropic', provider: 'anthropic', model: 'claude-sonnet-4-6' },
+      scoring: {},
+      throttle: {},
+      follow_up: {},
+      monitor: {},
+    }
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/config') {
+        if (init?.method === 'POST') {
+          savedConfig = JSON.parse(String(init.body))
+          return jsonResponse({ success: true })
+        }
+        return jsonResponse(savedConfig)
+      }
+      if (url.startsWith('/api/config/blocked-companies')) {
+        return jsonResponse({ companies: [] })
+      }
+      if (url === '/api/cities?platform=shixiseng') {
+        return jsonResponse({ ok: false, error: '暂未同步实习僧城市' }, 500)
+      }
+      if (url === '/api/cities') {
+        return jsonResponse({
+          ok: true,
+          cities: [
+            { name: '北京', code: '101010100' },
+            { name: '上海', code: '101020100' },
+          ],
+        })
+      }
+      if (url.startsWith('/api/cities?platform=')) {
+        return jsonResponse({ ok: true, cities: [{ name: '北京', code: '530' }] })
+      }
+      if (url === '/api/resume') {
+        return jsonResponse(null)
+      }
+      return jsonResponse({})
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    renderSettings('/settings?tab=platforms')
+
+    expect(await screen.findByText('多平台搜索与采集配置')).toBeTruthy()
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/cities?platform=shixiseng')).toBe(true)
+
+    // Enable shixiseng even though legacy config omitted config.platforms.shixiseng
+    const shixisengCheckbox = screen.getByRole('checkbox', { name: /实习僧/ }) as HTMLInputElement
+    expect(shixisengCheckbox.checked).toBe(false)
+    fireEvent.click(shixisengCheckbox)
+    expect(shixisengCheckbox.checked).toBe(true)
+
+    // Fallback hint to general cities is shown gracefully
+    expect(await screen.findByText(/实习僧专属城市目录暂未返回，已自动回退使用通用城市列表（2 个城市）/)).toBeTruthy()
+
+    // Edit shixiseng city and save config
+    const shixisengCityInput = screen.getByPlaceholderText('如：北京')
+    fireEvent.change(shixisengCityInput, { target: { value: '北京, 上海' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+
+    await waitFor(() => {
+      expect(savedConfig.platforms?.shixiseng?.enabled).toBe(true)
+      expect(savedConfig.platforms?.shixiseng?.search?.cities).toEqual(['北京', '上海'])
+      expect(savedConfig.collection?.default_order).toContain('shixiseng')
+    })
+  })
 })

@@ -5,9 +5,15 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import type { WorkbenchTask } from '@/hooks/useDashboard'
-import { PLATFORM_LABELS, PLATFORM_SHORT_LABELS } from '@/lib/platforms'
-
-type PlatformId = 'boss' | 'zhilian' | '51job' | 'liepin'
+import {
+  PLATFORM_LABELS,
+  PLATFORM_META,
+  PLATFORM_SHORT_LABELS,
+  SUPPORTED_PLATFORMS,
+  isReadonlyPlatform,
+  isSupportedPlatform,
+  type PlatformId,
+} from '@/lib/platforms'
 
 interface PlatformDraft {
   enabled: boolean
@@ -47,6 +53,7 @@ const initialDrafts: Record<PlatformId, PlatformDraft> = {
   zhilian: { enabled: false, keywords: '', cities: '', cityCodes: '', maxPages: '1', sort: 'default' },
   '51job': { enabled: false, keywords: '', cities: '上海', cityCodes: '上海=020000', maxPages: '1', sort: 'default' },
   liepin: { enabled: false, keywords: '', cities: '', cityCodes: '', maxPages: '1', sort: 'default' },
+  shixiseng: { enabled: false, keywords: '', cities: '', cityCodes: '', maxPages: '1', sort: 'default' },
 }
 
 function splitValues(value: string) {
@@ -112,9 +119,11 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
   const [starting, setStarting] = useState(false)
   const [resumableRuns, setResumableRuns] = useState<ResumableRun[]>([])
   const [resumeRunId, setResumeRunId] = useState('')
+  const [generalCities, setGeneralCities] = useState<PlatformCityOption[]>([])
   const [zhilianCities, setZhilianCities] = useState<PlatformCityOption[]>([])
   const [job51Cities, setJob51Cities] = useState<PlatformCityOption[]>([])
   const [liepinCities, setLiepinCities] = useState<PlatformCityOption[]>([])
+  const [shixisengCities, setShixisengCities] = useState<PlatformCityOption[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -146,23 +155,41 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         const nextZhilian = draftFromConfig(config, 'zhilian')
         const nextJob51 = draftFromConfig(config, '51job')
         const nextLiepin = draftFromConfig(config, 'liepin')
+        const nextShixiseng = draftFromConfig(config, 'shixiseng')
         if (mode === 'full') {
           nextZhilian.enabled = false
           nextJob51.enabled = false
           nextLiepin.enabled = false
+          nextShixiseng.enabled = false
         }
         const configuredOrder = Array.isArray(config?.collection?.default_order) ? config.collection.default_order : ['boss']
-        const enabledFromConfig = (['boss', 'zhilian', '51job', 'liepin'] as PlatformId[]).filter(platform => config?.platforms?.[platform]?.enabled === true)
-        const nextOrder = [...configuredOrder, ...enabledFromConfig].filter((item: unknown, index, values): item is PlatformId =>
-          (item === 'boss' || item === 'zhilian' || item === '51job' || item === 'liepin') && values.indexOf(item) === index,
+        const enabledFromConfig = SUPPORTED_PLATFORMS.filter(platform => config?.platforms?.[platform]?.enabled === true)
+        const nextOrder = [...configuredOrder, ...enabledFromConfig].filter(
+          (item: unknown, index, values): item is PlatformId =>
+            isSupportedPlatform(item) && values.indexOf(item) === index,
         )
-        setDrafts({ boss: nextBoss, zhilian: nextZhilian, '51job': nextJob51, liepin: nextLiepin })
+        setDrafts({
+          boss: nextBoss,
+          zhilian: nextZhilian,
+          '51job': nextJob51,
+          liepin: nextLiepin,
+          shixiseng: nextShixiseng,
+        })
         setOrder(mode === 'full' ? ['boss'] : (nextOrder.length ? nextOrder : ['boss']))
         setAutoScore(mode === 'full' || config?.collection?.auto_score_default === true)
         setCityPolicy({ enabled: true, warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5, ...(config?.platforms?.boss?.search?.city_yield_policy || config?.search?.city_yield_policy || {}) })
       })
       .catch(() => {
         if (!cancelled) setError('读取采集默认配置失败，可直接填写后启动。')
+      })
+    fetch('/api/cities', { cache: 'no-store' })
+      .then(response => (response.ok ? response.json() : null))
+      .then(data => {
+        if (cancelled) return
+        if (data?.ok !== false && Array.isArray(data?.cities)) setGeneralCities(data.cities)
+      })
+      .catch(() => {
+        // Optional fallback city list for platforms whose city catalog is unavailable.
       })
     fetch('/api/cities?platform=zhilian', { cache: 'no-store' })
       .then(response => response.json())
@@ -193,6 +220,19 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
       })
       .catch(() => {
         if (!cancelled) setError('读取猎聘城市目录失败，可稍后重试。')
+      })
+    fetch('/api/cities?platform=shixiseng', { cache: 'no-store' })
+      .then(response => (response.ok ? response.json() : null))
+      .then(data => {
+        if (cancelled) return
+        if (data?.ok !== false && Array.isArray(data?.cities)) {
+          setShixisengCities(data.cities)
+        } else {
+          setShixisengCities([])
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setShixisengCities([])
       })
     return () => { cancelled = true }
   }, [open, mode])
@@ -243,11 +283,22 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         return
       }
       const configuredCodes = parseCityCodes(draft.cityCodes)
-      const platformCities = platform === 'zhilian' ? zhilianCities : platform === '51job' ? job51Cities : platform === 'liepin' ? liepinCities : []
-      const cityCodes = platform !== 'boss'
+      const platformCities =
+        platform === 'zhilian'
+          ? zhilianCities
+          : platform === '51job'
+            ? job51Cities
+            : platform === 'liepin'
+              ? liepinCities
+              : platform === 'shixiseng'
+                ? shixisengCities
+                : []
+      const requiresStrictCityCatalog =
+        platform !== 'boss' && (platform !== 'shixiseng' || shixisengCities.length > 0)
+      const cityCodes = requiresStrictCityCatalog
         ? Object.fromEntries(cities.map(city => [city, findPlatformCity(city, platformCities)?.code || configuredCodes[city] || '']).filter(([, code]) => code))
         : configuredCodes
-      if (platform !== 'boss' && cities.some(city => !cityCodes[city])) {
+      if (requiresStrictCityCatalog && cities.some(city => !cityCodes[city])) {
         const missing = cities.filter(city => !cityCodes[city]).join('、')
         setError(`${PLATFORM_SHORT_LABELS[platform]} 内置城市目录暂未收录：${missing}。请选择已验证城市。`)
         return
@@ -332,25 +383,54 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         )}
 
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
-          {(['boss', 'zhilian', '51job', 'liepin'] as PlatformId[]).map(platform => {
+          {SUPPORTED_PLATFORMS.map(platform => {
             const draft = drafts[platform]
             const label = PLATFORM_LABELS[platform]
-            const platformCities = platform === 'zhilian' ? zhilianCities : platform === '51job' ? job51Cities : liepinCities
+            const isReadonly = isReadonlyPlatform(platform)
+            const usingShixisengFallback = platform === 'shixiseng' && shixisengCities.length === 0
+            const platformCities =
+              platform === 'zhilian'
+                ? zhilianCities
+                : platform === '51job'
+                  ? job51Cities
+                  : platform === 'liepin'
+                    ? liepinCities
+                    : platform === 'shixiseng'
+                      ? (shixisengCities.length > 0 ? shixisengCities : generalCities)
+                      : []
             return (
               <section key={platform} className={`rounded-2xl border p-4 ${draft.enabled ? 'border-primary/30 bg-surface' : 'border-card-border bg-card opacity-70'}`}>
                 <div className="flex items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-lg font-semibold"><input type="checkbox" checked={draft.enabled} disabled={mode === 'full' && platform !== 'boss'} onChange={event => togglePlatform(platform, event.target.checked)} className="h-4 w-4 accent-primary" />{label}</label>
+                  <label className="flex items-center gap-2 text-lg font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={draft.enabled}
+                      disabled={mode === 'full' && isReadonly}
+                      onChange={event => togglePlatform(platform, event.target.checked)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    {label}
+                    {isReadonly && (
+                      <span className="rounded-[3px] bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info">
+                        只读采集
+                      </span>
+                    )}
+                  </label>
                   {draft.enabled && <div className="text-xs font-semibold text-primary">队列 {enabledOrder.indexOf(platform) + 1}</div>}
                 </div>
                 {draft.enabled && <div className="mt-4 space-y-3">
                   <label className="block text-xs font-semibold text-muted">关键词（逗号或换行分隔）<Input value={draft.keywords} onChange={event => updateDraft(platform, 'keywords', event.target.value)} placeholder="AI 产品经理, 产品运营" /></label>
-                  <label className="block text-xs font-semibold text-muted">城市（逗号或换行分隔）<Input list={`${platform}-city-options`} value={draft.cities} onChange={event => updateDraft(platform, 'cities', event.target.value)} placeholder={platform === '51job' ? '上海' : platform === 'boss' ? '北京 或 全国' : '北京'} /></label>
-                  {platform !== 'boss' ? <>
+                  <label className="block text-xs font-semibold text-muted">城市（逗号或换行分隔）<Input list={`${platform}-city-options`} value={draft.cities} onChange={event => updateDraft(platform, 'cities', event.target.value)} placeholder={PLATFORM_META[platform].cityPlaceholder} /></label>
+                  {isReadonly ? <>
                     <datalist id={`${platform}-city-options`}>{platformCities.map(city => <option key={city.code} value={city.name} />)}</datalist>
                     <div className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs text-muted">
                       <div className="font-semibold text-foreground">平台城市编码</div>
-                      <p className="mt-1">系统只使用已验证的{PLATFORM_SHORT_LABELS[platform]}城市编码，不会猜测。</p>
-                      {!!splitValues(draft.cities).length && <div className="mt-2 flex flex-wrap gap-1">
+                      <p className="mt-1">
+                        {usingShixisengFallback
+                          ? '实习僧专属城市目录暂不可用，已回退使用通用城市列表，仅执行只读采集。'
+                          : `系统只使用已验证的${PLATFORM_SHORT_LABELS[platform]}城市编码，不会猜测。`}
+                      </p>
+                      {!usingShixisengFallback && !!splitValues(draft.cities).length && <div className="mt-2 flex flex-wrap gap-1">
                         {splitValues(draft.cities).map(city => <span key={city} className={`rounded-[3px] px-2 py-1 ${findPlatformCity(city, platformCities) ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`}>
                           {city} · {findPlatformCity(city, platformCities) ? '已自动识别' : '暂未收录'}
                         </span>)}
@@ -362,17 +442,17 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
                   </>}
                   <div className="grid grid-cols-2 gap-2">
                     <label className="text-xs font-semibold text-muted">最大页数<Input type="number" min={1} max={10} value={draft.maxPages} onChange={event => updateDraft(platform, 'maxPages', event.target.value)} /></label>
-                    <label className="text-xs font-semibold text-muted">排序<Select value={draft.sort} onChange={event => updateDraft(platform, 'sort', event.target.value)}><option value="default">默认</option>{platform !== '51job' && <option value="newest">最新</option>}</Select></label>
+                    <label className="text-xs font-semibold text-muted">排序<Select value={draft.sort} onChange={event => updateDraft(platform, 'sort', event.target.value)}><option value="default">默认</option>{PLATFORM_META[platform].supportsNewestSort && <option value="newest">最新</option>}</Select></label>
                   </div>
                 </div>}
-                {!draft.enabled && mode === 'full' && platform !== 'boss' && <p className="mt-3 text-xs text-muted">当前只支持“岗位采集”，不进入发送全流程。</p>}
+                {!draft.enabled && mode === 'full' && isReadonly && <p className="mt-3 text-xs text-muted">当前只支持“岗位采集”，不进入发送全流程。</p>}
               </section>
             )
           })}
         </div>
 
         <div className="mt-4 rounded-2xl border border-card-border bg-surface p-4">
-          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-semibold">执行顺序</div><p className="mt-1 text-xs text-muted">平台串行采集；智联、前程无忧和猎聘暂不执行发送或监听。</p></div><div className="flex gap-2">{enabledOrder.map((platform, index) => <div key={platform} className="flex items-center gap-1 rounded-[3px] bg-card px-3 py-1 text-xs font-semibold text-primary"><span>{index + 1}. {PLATFORM_SHORT_LABELS[platform]}</span><button type="button" onClick={() => move(platform, -1)} disabled={index === 0} aria-label="上移"><ArrowUp className="h-3 w-3" /></button><button type="button" onClick={() => move(platform, 1)} disabled={index === enabledOrder.length - 1} aria-label="下移"><ArrowDown className="h-3 w-3" /></button></div>)}</div></div>
+          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-semibold">执行顺序</div><p className="mt-1 text-xs text-muted">平台串行采集；智联、前程无忧、猎聘与实习僧仅支持只读采集，暂不执行发送或监听。</p></div><div className="flex gap-2">{enabledOrder.map((platform, index) => <div key={platform} className="flex items-center gap-1 rounded-[3px] bg-card px-3 py-1 text-xs font-semibold text-primary"><span>{index + 1}. {PLATFORM_SHORT_LABELS[platform]}</span><button type="button" onClick={() => move(platform, -1)} disabled={index === 0} aria-label="上移"><ArrowUp className="h-3 w-3" /></button><button type="button" onClick={() => move(platform, 1)} disabled={index === enabledOrder.length - 1} aria-label="下移"><ArrowDown className="h-3 w-3" /></button></div>)}</div></div>
         </div>
 
         {drafts.boss.enabled && <section className="mt-4 border-t border-card-border pt-4">
