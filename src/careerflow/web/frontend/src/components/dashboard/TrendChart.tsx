@@ -12,11 +12,14 @@ export function TrendChart({ data }: TrendChartProps) {
     const dayMap = new Map<string, { day: string; send: number; reply: number }>()
     const today = new Date()
 
-    // Activity is grouped by UTC day in the database.
+    // The backend groups activity by local calendar day (date(created_at, 'localtime')),
+    // so the buckets here must use local dates too; UTC keys drop today's rows before 08:00 in UTC+8.
+    const localKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today)
-      d.setUTCDate(d.getUTCDate() - i)
-      const key = d.toISOString().split('T')[0]
+      d.setDate(d.getDate() - i)
+      const key = localKey(d)
       dayMap.set(key, { day: key.slice(5), send: 0, reply: 0 })
     }
 

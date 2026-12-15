@@ -1,184 +1,227 @@
-# CareerFlow v0.1.0
+# CareerFlow
 
-**本地优先（Local-First）的个人 AI 求职工作台** — 聚合多平台岗位采集、结构化 AI 评分溯源、人工确认低频投递、HR 回复监测与定制简历辅助。
+在自己电脑上运行的求职工作台：从招聘平台采集岗位，按你的简历打分，写好招呼语等你确认后再慢慢投递，HR 回消息或要简历时提醒你。
+
+数据、简历和 API Key 都只存在本机。工作台只监听 `127.0.0.1`，不需要注册任何服务。
 
 > [!WARNING]
-> 自动化访问招聘平台存在账号限制或风控风险，请遵守各平台规则、保持保守频控，并自行承担使用风险。本项目与任何招聘平台及其关联公司均无隶属或合作关系。
+> 自动化访问招聘平台可能触发账号限制或风控。请只用于个人求职，保持低频，遵守各平台规则，并自行承担风险。本项目与任何招聘平台都没有隶属或合作关系。
+
+![工作台](docs/images/workbench.png)
+
+<sub>截图使用演示数据，公司名均为虚构。</sub>
 
 ---
 
-## 核心特性
+## 它是怎么工作的
 
-- **四平台协同，严格读写隔离**：BOSS 直聘支持完整采集、AI 评分、人工确认低频投递、HR 回复监测与定制简历；智联招聘、前程无忧（51job）、猎聘严格限定为只读采集、AI 评分、招呼语生成与手动标记「已发送」（`manual-sent`），系统在路由层与执行层双重拦截只读平台的自动发送与监测请求。
-- **全新 4 页面工作台（React + TanStack Query + Zustand）**：
-  - **工作台（`/workbench`）**：环境预检、全流程/单独采集/单独监测任务控制、6 阶段结构化进度条、SSE 实时日志流（`/api/workbench/stream`，断线自动降级轮询）、转化漏斗与今日/累计统计、待确认投递队列与招呼语原版/优化版审阅。
-  - **岗位池（`/jobs`）**：多平台筛选、归一化数值薪资区间（K）与 HR 活跃天数筛选/排序、外包风险识别与徽章、岗位详情抽屉（完整 JD、评分 Trace、招呼语编辑、定制简历预览与本地 JD Markdown 导出）、批量回收站保护与一键屏蔽公司。
-  - **沟通与监测（`/outreach`）**：真实服务端分页（`category` / `limit` / `offset`）、4 类发送者气泡（`hr` / `me` / `ai` / `system`）清晰区分、AI 建议回复审阅与人工确认发送、定制简历下载与失败重试。
-  - **系统配置（`/settings`）**：5 分组标签页（档案与简历、多平台采集、AI 服务与模型拉取、评分与频控安全、沟通监测与跟进）、简历上传/原 PDF 与 Markdown 双预览、标准屏蔽公司黑名单管理（`/api/config/blocked-companies`）及脱敏 YAML 导出。
-- **结构化 AI 评分与可解释溯源**：支持硬性预筛（薪资区间、实习/管培、匿名公司、标题与 JD 排除词）+ 分维度加权 AI 评分 + 可选边界复核，完整落库评分依据（Score Trace）；支持并发评分暂停与断点恢复。
-- **本地优先安全边界**：
-  - Web 服务默认绑定 `127.0.0.1`，全部 `/api/*` 启用回环 `Host` 白名单、`Origin`/`Referer` 同源校验，以及写请求强制 `X-CareerFlow-Token` CSRF 校验；
-  - 独立本地凭据存储（`.*.credentials.yaml`），草稿切换 AI `service` 或 `base_url` 时严禁复用已保存密钥并拦截非 `http/https` 与元数据地址（SSRF 防护）；
-  - 内置 Node CDP Browser Runtime 仅监听 `127.0.0.1`，控制端点校验 `Host`/`Origin` 与进程共享 `X-CareerFlow-Runtime-Token`，健康接口脱敏；
-  - 简历上传/读取/下载/删除与静态资源全链路 `resolve()` 路径边界校验、10MB 体积上限、DOCX 膨胀限制与 `X-Content-Type-Options: nosniff`；
-  - 全局异常与日志自动脱敏，防止密钥与本机路径泄露。
+```mermaid
+flowchart LR
+    A[采集岗位<br/>BOSS / 智联 / 51job / 猎聘] --> B{硬性预筛}
+    B -- 不通过 --> X[已过滤]
+    B -- 通过 --> C[AI 评分<br/>按简历逐项打分并留存依据]
+    C -- 低于阈值 --> X
+    C -- 达到阈值 --> D[待确认]
+    D --> E[生成招呼语<br/>原版 / 润色版]
+    E --> F{你来确认}
+    F -- 放弃 --> R[已拒绝]
+    F -- BOSS 直聘 --> G[按时间窗口和频控<br/>一条条发送]
+    F -- 其他平台 --> H[打开原帖手动投递<br/>回来标记已发送]
+    G --> M[监测回复]
+    M -- HR 回消息 --> N[建议回复<br/>你确认后发送]
+    M -- HR 要简历 --> P[生成定制简历<br/>你下载后发给 HR]
+    M -- 久未回复 --> Q[自动跟进一次]
+```
 
----
+硬性预筛按薪资区间、实习/管培、匿名公司、标题和 JD 排除词、屏蔽公司过滤，不花 AI 调用。每一步都可以在工作台单独运行。**没有你的确认，什么都不会发出去。**
 
-## 平台能力矩阵
+### 岗位状态
 
-| 平台 | 采集 / AI 评分 / 招呼语生成 | 投递 / 回复监测 / 定制简历 |
+```mermaid
+stateDiagram-v2
+    [*] --> 待评分: 采集入库
+    待评分 --> 已过滤: 预筛不通过 / 分数低于阈值
+    待评分 --> 待确认: 分数达到阈值
+    待确认 --> 已确认: 你确认投递
+    待确认 --> 已拒绝: 放弃
+    待确认 --> 已发送: 只读平台手动标记
+    已确认 --> 已发送: 发送成功
+    已确认 --> 发送失败: 发送失败
+    发送失败 --> 已发送: 重试成功
+    已发送 --> 已回复: HR 回复
+    已发送 --> 已跟进: 超时自动跟进
+    已回复 --> 待手动发简历: HR 要简历
+    待手动发简历 --> 简历已发: 标记已发送
+```
+
+## 界面
+
+| 岗位池 | 岗位详情与评分依据 |
+|---|---|
+| ![岗位池](docs/images/jobs.png) | ![岗位详情](docs/images/job-detail.png) |
+| **沟通与监测** | **系统配置** |
+| ![沟通与监测](docs/images/outreach.png) | ![系统配置](docs/images/settings.png) |
+
+- **工作台**：启动全流程、单独采集或单独监测；看任务进度和实时日志；处理待确认岗位、待审招呼语和 HR 的简历请求。
+- **岗位池**：按平台、状态、薪资、评分、HR 活跃度、外包风险等筛选和排序；批量移入回收站、屏蔽公司、导出 XLSX / CSV。
+- **岗位详情**：完整 JD、各维度得分和扣分原因、招呼语编辑、定制简历预览、导出 JD Markdown 方便准备面试。
+- **沟通与监测**：按"待处理 / 简历请求 / 自动跟进 / 已回复"分类，HR、我、AI、系统四种消息分开显示。
+- **系统配置**：简历上传与预览、各平台关键词和城市、AI 服务与模型、评分阈值、发送频率和时间窗口、屏蔽公司名单。
+
+支持浅色、深色和跟随系统三种主题。
+
+<details>
+<summary>深色模式</summary>
+
+![深色模式](docs/images/workbench-dark.png)
+
+</details>
+
+## 平台支持
+
+| 平台 | 采集、评分、写招呼语 | 投递与回复 |
 |---|---|---|
-| **BOSS 直聘** (`boss`) | 支持 | 人工确认后低频投递、回复监测、自动跟进与定制简历 |
-| **智联招聘** (`zhilian`) | 支持（只读） | 原平台手动投递，支持回填「已发送」状态（严禁自动发送/监测） |
-| **前程无忧 51job** (`51job`) | 支持（只读） | 原平台手动投递，支持回填「已发送」状态（严禁自动发送/监测） |
-| **猎聘** (`liepin`) | 支持（只读） | 原平台手动投递，支持回填「已发送」状态（严禁自动发送/监测） |
+| BOSS 直聘 | ✓ | 确认后低频自动发送，监测回复、自动跟进、定制简历 |
+| 智联招聘 | ✓（只读） | 在原平台手动投递，回到岗位池标记"已发送" |
+| 前程无忧 51job | ✓（只读） | 同上 |
+| 猎聘 | ✓（只读） | 同上 |
 
-> 各平台串行采集；遇到验证码、频率限制、登录墙或页面结构异常时自动停止并触发安全冷却锁，不绕过任何平台风控。
-
----
-
-## 环境要求
-
-- **Python** `3.10+`（CI 验证 3.11 / 3.12）
-- **Node.js** `22+`（内置 CDP Browser Runtime 依赖原生 `WebSocket` API；前端构建兼容 Node 20+）
-- **Google Chrome**（开启本地远程调试端口）
-- **AI API Key**（支持 Anthropic / DeepSeek / 豆包 / 其他 OpenAI 兼容接口）
-
----
+只读平台在路由层和执行层都会拦截自动发送与监测请求。各平台按顺序串行采集，遇到验证码、频率限制、登录墙或看不懂的页面会立即停下并进入冷却，不会尝试绕过。
 
 ## 快速开始
 
-### 1. 构建前端静态资源
-
-前端产物 `dist/` 不纳入版本控制，安装 Python 包前需先构建：
+需要 Python 3.10+、Node.js 22+、Google Chrome，以及一个 AI 服务的 API Key（Anthropic、DeepSeek、豆包或其他 OpenAI 兼容接口）。
 
 ```bash
-cd src/careerflow/web/frontend
-npm ci
-npm run build
-cd ../../../..
-```
+git clone https://github.com/Alessmorelab/CareerFlow.git
+cd CareerFlow
 
-### 2. 创建虚拟环境并安装 Python 包
+# 1. 构建前端（dist 不进仓库，安装 Python 包前必须先构建）
+npm --prefix src/careerflow/web/frontend ci
+npm --prefix src/careerflow/web/frontend run build
 
-```bash
+# 2. 安装
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e .
-```
 
-### 3. 初始化配置并启动
-
-复制示例配置（或直接启动 Web 面板在 `/settings` 页面完成配置与简历上传）：
-
-```bash
-cp config.example.yaml config.yaml
-```
-
-检测 Chrome 连接并启动本地 Web 工作台：
-
-```bash
-# 1) 检测本地 Browser Runtime 与 Chrome 远程调试连接
+# 3. 检查浏览器连接，然后打开工作台
 careerflow connect
-
-# 2) 启动本地 Web 工作台（默认监听 http://127.0.0.1:8686）
-careerflow web
+careerflow web                     # http://127.0.0.1:8686
 ```
 
-也可使用平台一键启动脚本：
+第一次打开工作台后，在"系统配置"里上传简历、填关键词和城市、接上 AI 模型，再点"检查运行环境"。
 
-- **macOS**：`./scripts/macos/start_careerflow.sh`（安装桌面启动器：`scripts/macos/install_launcher.command`）
-- **Windows**：`.\scripts\windows\start_careerflow.ps1`（创建桌面快捷方式：`scripts\windows\install_desktop_shortcut.ps1`）
+招聘平台需要在**开启了远程调试的专用 Chrome 窗口**里手动登录（Chrome 136+ 必须搭配独立的 `--user-data-dir`）。也可以直接用一键启动器，它会帮你打开这个窗口和工作台：
 
----
+- **macOS**：`./scripts/macos/start_careerflow.sh`，或运行 `scripts/macos/install_launcher.command` 在桌面生成启动入口
+- **Windows**：`.\scripts\windows\start_careerflow.ps1`，或运行 `scripts\windows\install_desktop_shortcut.ps1` 生成桌面快捷方式
 
-## CLI 命令一览
+Windows 安装、Chrome 调试参数、时间窗口规则和常见报错，见 [完整上手指南](docs/QUICKSTART.md)。
 
-运行 `careerflow --help` 查看完整帮助，常用子命令如下：
+## 安全设计
 
-| 命令 | 说明 |
+| 方面 | 做法 |
 |---|---|
-| `careerflow web` | 启动本地 Web 工作台（默认 `http://127.0.0.1:8686`） |
-| `careerflow connect` | 检测 CareerFlow Browser Runtime 与 Chrome 连接状态 |
-| `careerflow ai-status` | 安全检测 AI 服务配置与连通性（不输出明文密钥） |
-| `careerflow run` | 一键运行完整流程：采集 → 评分 → 人工确认 → 招呼语 → 发送 |
-| `careerflow scrape` | 单独采集岗位信息 |
-| `careerflow score` | 对待评分岗位进行 AI 评分 |
-| `careerflow confirm` | 终端展示高匹配岗位清单并人工确认 |
-| `careerflow greet` | 为已确认岗位生成个性化招呼语 |
-| `careerflow send` | 按窗口与频控低频发送已确认招呼语 |
-| `careerflow monitor` | 监测 HR 回复、辅助生成回复或准备定制简历 |
-| `careerflow resume` | 为指定岗位生成定制简历 PDF |
-| `careerflow status` | 查看投递状态与转化统计 |
+| 投递 | 必须人工确认；只在配置的时间窗口内发送；随机间隔加每日上限；触发风控立即停止并冷却 |
+| Web 服务 | 默认只绑定 `127.0.0.1`；所有 `/api/*` 校验回环 `Host` 和同源 `Origin` / `Referer`；写请求必须带 `X-CareerFlow-Token` |
+| 密钥 | 存在独立的本地凭据文件（`.*.credentials.yaml`，已被 git 忽略）；切换 AI 服务或地址时不会复用旧密钥；拦截非 http(s) 和元数据地址 |
+| 浏览器 | 内置 CDP 代理只监听本机，控制端点校验 `Host` / `Origin` 和进程级令牌 |
+| 文件 | 简历上传、读取、下载全程做路径边界校验；10MB 上限；限制 DOCX 解压膨胀 |
+| 日志 | 异常和日志自动脱敏，不输出密钥和本机路径 |
 
----
+## 架构
 
-## 技术栈与项目结构
+```mermaid
+flowchart LR
+    subgraph local [你的电脑]
+        UI[React 工作台<br/>127.0.0.1:8686]
+        subgraph backend [Python 后端]
+            API[Bottle API<br/>CSRF / 同源校验]
+            TASK[后台任务<br/>采集 · 评分 · 投递 · 监测]
+            DB[(SQLite<br/>WAL)]
+        end
+        CDP[Node CDP 代理<br/>仅本机]
+        CHROME[专用 Chrome<br/>已登录招聘平台]
+    end
+    AI[AI 服务<br/>Anthropic / DeepSeek / 豆包 / 兼容接口]
+    SITES[招聘平台]
 
-- **后端**：Python + Bottle（模块化拆分路由与安全中间件）+ SQLite（WAL / `busy_timeout` / 事务保护）+ httpx / Anthropic SDK + Click + Rich
-- **前端**：React 18 + TypeScript + Vite + Tailwind CSS + TanStack Query + Zustand + Recharts + Lucide + Vitest
-- **浏览器运行时**：Node.js 22+ 原生 HTTP-to-CDP 代理（`src/careerflow/browser/runtime/cdp-proxy.mjs`）
+    UI -- HTTP + SSE 实时日志 --> API
+    API --> TASK
+    API <--> DB
+    TASK <--> DB
+    TASK -- 评分 / 招呼语 / 简历 --> AI
+    TASK --> CDP --> CHROME --> SITES
+```
 
 ```text
 src/careerflow/
-├── main.py                  # CLI 入口（careerflow）
-├── config.py / db.py        # 配置单真源、SQLite 迁移与事务读写
-├── ai/                      # 预筛、结构化评分、招呼语生成、定制简历与模型校验
-├── browser/                 # CDP 客户端与内置 Node Browser Runtime
-├── collection/              # 四平台采集器（boss / zhilian / 51job / liepin）与会话编排
-├── executor/                # 低频发送、HR 回复监测与自动跟进
-└── web/                     # 模块化 Web API、CSRF/安全中间件、SSE 流与 React 前端
-    └── frontend/            # CareerFlow 4 页面前端源码（Workbench / Jobs / Outreach / Settings）
+├── main.py            # 命令行入口（careerflow）
+├── config.py, db.py   # 配置、SQLite 迁移与事务读写
+├── ai/                # 预筛、结构化评分、招呼语、定制简历、AI 凭据
+├── browser/           # CDP 客户端与内置 Node Browser Runtime
+├── collection/        # 四个平台的采集器与采集会话编排
+├── executor/          # 低频发送、回复监测、自动跟进
+└── web/               # Web API、安全中间件、SSE
+    └── frontend/      # React + TypeScript 前端
 ```
 
----
+- **后端**：Python、Bottle、SQLite、httpx、Anthropic SDK、Click、Rich
+- **前端**：React 18、TypeScript、Vite、Tailwind CSS、TanStack Query、Zustand、Recharts、Lucide
+- **浏览器运行时**：Node.js 22 原生 HTTP 到 CDP 的代理（`src/careerflow/browser/runtime/cdp-proxy.mjs`）
 
-## 本地开发与 CI 验证
+## 命令行
 
-本项目在 `.github/workflows/ci.yml` 中配置了全量强制门禁，本地可使用完全一致的命令验证：
+工作台能做的事都可以用命令行完成，运行 `careerflow --help` 查看全部参数。
+
+| 命令 | 作用 |
+|---|---|
+| `careerflow web` | 启动本地工作台 |
+| `careerflow connect` | 检查 Browser Runtime 与 Chrome 的连接 |
+| `careerflow ai-status` | 检查 AI 服务配置与连通性（不显示密钥） |
+| `careerflow run` | 跑完整流程：采集 → 评分 → 人工确认 → 招呼语 → 发送 |
+| `careerflow scrape` / `score` / `confirm` / `greet` / `send` | 单独执行其中一步 |
+| `careerflow monitor` | 监测 HR 回复，辅助回复或准备定制简历 |
+| `careerflow resume` | 为指定岗位生成定制简历 PDF |
+| `careerflow status` | 查看投递状态与转化统计 |
+
+详见 [命令行手册](docs/CLI.md)。
+
+## 本地开发
+
+CI（`.github/workflows/ci.yml`）跑的就是下面这些命令：
 
 ```bash
-# 1. 前端类型检查、单元测试与生产构建
+# 前端：类型检查、单元测试、生产构建
 cd src/careerflow/web/frontend
-npm ci
-npx tsc --noEmit
-npm test
-npm run build
-test -f dist/index.html
-cd ../../../..
+npm ci && npx tsc --noEmit && npm test && npm run build
+cd -
 
-# 2. Python 代码检查、CLI 冒烟与全量测试
+# 后端：代码检查、冒烟、全量测试
 ruff check src tests
 careerflow --help
-careerflow --version
-python -c "import careerflow; print(careerflow.__version__)"
 pytest
 
-# 3. Node CDP Proxy 安全边界测试
+# 浏览器代理的安全边界测试
 node --test tests/browser/*.test.mjs
 ```
 
-前端热更新开发模式（通过 Vite 代理转发至本地后端 `127.0.0.1:8686`）：
+前端热更新：在 `src/careerflow/web/frontend` 下运行 `npm run dev`，Vite 会把请求转发到本地后端 `127.0.0.1:8686`。
 
-```bash
-cd src/careerflow/web/frontend
-npm run dev
-```
+## 文档
 
----
+- [完整上手指南](docs/QUICKSTART.md)
+- [配置说明](docs/CONFIGURATION.md)
+- [命令行手册](docs/CLI.md)
+- [常见问题](docs/FAQ.md)
+- [评分依据接口](docs/score-trace-api.md)
+- [招呼语审阅](docs/greeting-review.md)
+- [外包识别](docs/outsourcing.md)
+- [本地 Agent API](docs/AGENT_API.md)
+- [Windows 启动器](docs/windows-launcher.md) · [macOS 启动器](docs/macos-launcher.md)
+- [架构与接口约定](docs/CAREERFLOW_CONTRACT.md)
 
-## 文档索引
+## 许可
 
-- [快速上手指南（docs/QUICKSTART.md）](docs/QUICKSTART.md)
-- [配置说明（docs/CONFIGURATION.md）](docs/CONFIGURATION.md)
-- [命令行手册（docs/CLI.md）](docs/CLI.md)
-- [架构与接口冻结契约（docs/CAREERFLOW_CONTRACT.md）](docs/CAREERFLOW_CONTRACT.md)
-- [Local Agent API 说明（docs/AGENT_API.md）](docs/AGENT_API.md)
-- [常见问题（docs/FAQ.md）](docs/FAQ.md)
-
----
-
-## 开源协议
-
-本项目基于 [MIT License](LICENSE) 开源。致谢与免责声明请参见 [NOTICE.md](NOTICE.md)。
+[MIT License](LICENSE)。致谢与免责声明见 [NOTICE.md](NOTICE.md)。

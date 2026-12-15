@@ -507,47 +507,93 @@ function InfoTile({
   )
 }
 
+const TRACE_COMPONENT_LABELS: Record<string, string> = {
+  core_duties: '核心职责',
+  transferable_evidence: '可迁移经验',
+  hard_requirements: '硬性要求',
+  tools_industry: '工具与行业',
+  practical_fit: '城市、薪资等实际条件',
+}
+
+const TRACE_CAP_LABELS: Record<string, string> = {
+  technical_required: '有硬技术缺口，分数封顶',
+  sales_acquisition_core: '核心是销售获客，分数封顶',
+  weak_core_transfer: '核心经验迁移弱，分数封顶',
+}
+
+type TraceComponent = { score?: unknown; max_score?: unknown; evidence?: unknown }
+
 function ScoreTraceDetails({ trace }: { trace: Record<string, unknown> }) {
-  const entries = Object.entries(trace).filter(([, val]) => val !== null && val !== undefined && val !== '')
-  if (!entries.length) return null
+  const components =
+    trace.components && typeof trace.components === 'object' && !Array.isArray(trace.components)
+      ? (Object.entries(trace.components as Record<string, TraceComponent>).filter(
+          ([, item]) => item && typeof item === 'object',
+        ) as [string, TraceComponent][])
+      : []
+  const caps = Array.isArray(trace.caps) ? trace.caps.map(String) : []
+  const gaps = Array.isArray(trace.hard_gaps) ? trace.hard_gaps.map(String).filter(Boolean) : []
+  const missing = typeof trace.missing === 'string' ? trace.missing.trim() : ''
+  const rawScore = typeof trace.raw_score === 'number' ? trace.raw_score : null
+  const finalScore = typeof trace.final_score === 'number' ? trace.final_score : null
+
+  // Unknown trace shapes (older or newer schema) fall back to a plain key/value listing.
+  if (!components.length) {
+    const entries = Object.entries(trace).filter(([, val]) => val !== null && val !== undefined && val !== '')
+    if (!entries.length) return null
+    return (
+      <dl className="mt-3 space-y-1.5 border-t border-card-border pt-3 text-xs">
+        {entries.map(([key, value]) => (
+          <div key={key} className="flex flex-wrap gap-2">
+            <dt className="text-muted">{key}</dt>
+            <dd className="break-all text-foreground">
+              {typeof value === 'object' ? JSON.stringify(value) : String(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    )
+  }
 
   return (
-    <div className="mt-3 space-y-2 border-t border-card-border pt-3 text-xs">
-      {entries.map(([key, value]) => {
-        if (Array.isArray(value)) {
-          if (!value.length) return null
+    <div className="mt-3 space-y-3 border-t border-card-border pt-3 text-sm">
+      <ul className="space-y-2.5">
+        {components.map(([key, item]) => {
+          const score = Number(item.score) || 0
+          const max = Number(item.max_score) || 0
+          const pct = max > 0 ? Math.max(0, Math.min(100, (score / max) * 100)) : 0
           return (
-            <div key={key}>
-              <div className="font-semibold text-foreground">{key}</div>
-              <ul className="mt-1 list-disc space-y-1 pl-4 text-muted">
-                {value.map((item, idx) => (
-                  <li key={idx}>
-                    {typeof item === 'string' || typeof item === 'number'
-                      ? String(item)
-                      : JSON.stringify(item)}
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <li key={key}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-foreground">{TRACE_COMPONENT_LABELS[key] || key}</span>
+                <span className="shrink-0 tabular-nums text-muted">
+                  <span className="text-foreground">{score}</span> / {max}
+                </span>
+              </div>
+              <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-muted">
+                <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
+              </div>
+              {typeof item.evidence === 'string' && item.evidence && (
+                <p className="mt-1 text-xs leading-5 text-muted">{item.evidence}</p>
+              )}
+            </li>
           )
-        }
-        if (typeof value === 'object') {
-          return (
-            <div key={key}>
-              <div className="font-semibold text-foreground">{key}</div>
-              <pre className="mt-1 overflow-auto rounded-lg bg-card p-2 font-mono text-[11px] text-muted">
-                {JSON.stringify(value, null, 2)}
-              </pre>
-            </div>
-          )
-        }
-        return (
-          <div key={key} className="flex flex-wrap items-baseline gap-2">
-            <span className="font-semibold text-foreground">{key}：</span>
-            <span className="text-muted">{String(value)}</span>
-          </div>
-        )
-      })}
+        })}
+      </ul>
+      {(caps.length > 0 || gaps.length > 0 || missing) && (
+        <div className="space-y-1 rounded-md bg-warning-soft px-3 py-2 text-xs leading-5 text-warning-strong">
+          {caps.map(cap => (
+            <p key={cap}>{TRACE_CAP_LABELS[cap] || cap}</p>
+          ))}
+          {gaps.length > 0 && <p>硬缺口：{gaps.join('；')}</p>}
+          {missing && <p>简历里没体现：{missing}</p>}
+        </div>
+      )}
+      {rawScore !== null && finalScore !== null && rawScore !== finalScore && (
+        <p className="text-xs tabular-nums text-muted">
+          各项合计 {rawScore} 分，封顶后为 {finalScore} 分
+          {trace.review_status === 'reviewed' ? '（已复核）' : ''}
+        </p>
+      )}
     </div>
   )
 }

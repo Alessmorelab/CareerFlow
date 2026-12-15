@@ -1,4 +1,4 @@
-# BossHunter 常见问题
+# CareerFlow 常见问题
 
 ## 会被封号吗？
 
@@ -11,7 +11,7 @@
 - 前程无忧 51job：只读采集、AI 评分和招呼语准备；在原平台手动投递。
 - 猎聘：只读采集、AI 评分和招呼语准备；在原平台手动投递。
 
-检测到验证码、频率限制、登录墙或无法识别的页面时，BossHunter 不会尝试绕过。
+检测到验证码、频率限制、登录墙或无法识别的页面时，CareerFlow 不会尝试绕过。
 
 ## 支持哪些 AI 服务？
 
@@ -23,9 +23,9 @@
 
 ## 为什么需要 Chrome 远程调试？
 
-项目通过 Chrome DevTools Protocol 连接你已登录的浏览器，因此不需要保存招聘平台账号密码。BossHunter 不会替你启动或登录平台；请先开启远程调试，并在同一个 Chrome 窗口完成登录。
+项目通过 Chrome DevTools Protocol 连接你已登录的浏览器，因此不需要保存招聘平台账号密码。CareerFlow 不会替你启动或登录平台；请先开启远程调试，并在同一个 Chrome 窗口完成登录。
 
-## 为什么 `bosshunter connect` 检测失败？
+## 为什么 `careerflow connect` 检测失败？
 
 请依次确认：
 

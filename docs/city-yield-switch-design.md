@@ -1,4 +1,4 @@
-# BossHunter 城市切换与夜间持续采集开发设计
+# CareerFlow 城市切换与夜间持续采集开发设计
 
 版本：v1.6 上游兼容与城市配置修正
 
@@ -78,12 +78,12 @@
 
 ### 2.1 当前执行链
 
-- Web 采集从 [web/server.py](../src/bosshunter/web/server.py) 的 `_execute_collect` 进入 [collection/orchestrator.py](../src/bosshunter/collection/orchestrator.py) 的 `CollectionOrchestrator.run`。
-- 编排器按平台顺序串行执行，BOSS 由 [collection/platforms/boss.py](../src/bosshunter/collection/platforms/boss.py) 的 `BossCollector.collect` 处理。
+- Web 采集从 [web/server.py](../src/careerflow/web/server.py) 的 `_execute_collect` 进入 [collection/orchestrator.py](../src/careerflow/collection/orchestrator.py) 的 `CollectionOrchestrator.run`。
+- 编排器按平台顺序串行执行，BOSS 由 [collection/platforms/boss.py](../src/careerflow/collection/platforms/boss.py) 的 `BossCollector.collect` 处理。
 - BOSS 先构造“城市、关键词”组合，城市在外层；每组再执行 `max_pages`。
 - 当前城市全部关键词处理完，才有机会执行下一城市。
 - `_SharedProcessor.inspect` 先去重、过滤；BOSS 列表预筛后获取详情；`_SharedProcessor.save` 再做 JD 过滤并入库。
-- [db.py](../src/bosshunter/db.py) 的 `insert_job_if_new` 使用原子插入并在提交后返回是否新增；`on_candidate` 的布尔返回值表示是否继续，不能用它判断新增成功。
+- [db.py](../src/careerflow/db.py) 的 `insert_job_if_new` 使用原子插入并在提交后返回是否新增；`on_candidate` 的布尔返回值表示是否继续，不能用它判断新增成功。
 - AI 评分在采集结束后执行，不能作为本功能的实时新增计数来源。
 
 ### 2.2 已确认的问题
@@ -92,7 +92,7 @@
 2. 滚动不再出现新岗位时，`advance_list` 抛出携带整个平台结果的 `ListStopped`；外层直接返回，后续关键词和城市都不会执行。
 3. 非滚动列表翻页重复也直接返回整个平台结果。
 4. 页级断点只记最后一页，缺少低产跳过、明确末页和局部异常等状态。
-5. CLI 和旧流程通过 [scraper/jobs.py](../src/bosshunter/scraper/jobs.py) 的 `scrape_jobs` 调用相同采集器，但使用另一套保存回调；只改 Web 的计数会造成入口行为不一致。
+5. CLI 和旧流程通过 [scraper/jobs.py](../src/careerflow/scraper/jobs.py) 的 `scrape_jobs` 调用相同采集器，但使用另一套保存回调；只改 Web 的计数会造成入口行为不一致。
 
 当首城列表停滞时，旧控制流会以 `search_page_not_advanced` 结束整个平台采集。配置较多关键词时，靠跑完首城再换城还可能先耗尽共享的每日搜索页额度。
 
@@ -119,7 +119,7 @@
 
 ### 2.4 单独采集与完整流程的时间闸门不同
 
-[web/tasks.py](../src/bosshunter/web/tasks.py) 的 `DEADLINE_MODES` 当前只有 `full`、`monitor`、`deliver`，不包含 `collect`：
+[web/tasks.py](../src/careerflow/web/tasks.py) 的 `DEADLINE_MODES` 当前只有 `full`、`monitor`、`deliver`，不包含 `collect`：
 
 - Web “单独采集”没有发送窗口生成的整轮截止定时器，开启采集后的自动评分也不会把任务模式变成 `full`。
 - Web “完整流程”在任务创建时就绑定当天发送窗口中最晚结束时间。即使仍处于采集、评分或等待确认阶段，到时也会请求停止整个后台任务。
@@ -355,7 +355,7 @@
 
 ### 7.1 版本 2 断点
 
-优先扩展现有 `collection_runs.boss_checkpoint_json`，由 [collection_run_store.py](../src/bosshunter/collection_run_store.py) 维护，不为本功能新建一套任务库。建议保存：
+优先扩展现有 `collection_runs.boss_checkpoint_json`，由 [collection_run_store.py](../src/careerflow/collection_run_store.py) 维护，不为本功能新建一套任务库。建议保存：
 
 ```json
 {
@@ -444,7 +444,7 @@ Web 新增时，以下内容要在同一数据库事务中提交：
 
 ### 7.6 持续会话的持久化模型
 
-在现有 `bosshunter.db` 增加专用 `collection_sessions` 表，并为子轮 `collection_runs` 增加可空的 `session_id` 关联。它是同一岗位库内的会话元数据，不建立新的岗位副本或通用投递队列。
+在现有 `careerflow.db` 增加专用 `collection_sessions` 表，并为子轮 `collection_runs` 增加可空的 `session_id` 关联。它是同一岗位库内的会话元数据，不建立新的岗位副本或通用投递队列。
 
 父会话至少保存：
 
