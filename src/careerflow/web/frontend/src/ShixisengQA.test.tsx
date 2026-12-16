@@ -38,7 +38,7 @@ it('submits only the checked internship platform with its own search settings', 
   const start = vi.fn(async () => ({ ok: true }))
   render(<CollectJobsDialog open activeTask={null} onClose={vi.fn()} onStart={start} />)
   await waitFor(() => expect((screen.getByLabelText('BOSS 直聘') as HTMLInputElement).checked).toBe(false))
-  const checkbox = screen.getByRole('checkbox', { name: '实习僧' }) as HTMLInputElement
+  const checkbox = screen.getByRole('checkbox', { name: '实习僧 只读采集' }) as HTMLInputElement
   expect(checkbox.checked).toBe(false)
   fireEvent.click(checkbox)
   expect(checkbox.checked).toBe(true)

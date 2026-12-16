@@ -2,9 +2,9 @@
 
 import csv
 import io
-import json
 from contextlib import closing
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -14,6 +14,7 @@ from qa_offline import offline_app_fixture  # noqa: F401
 from careerflow.collection.capabilities import PLATFORM_CAPABILITIES
 from careerflow.collection.models import JobCandidate, PlatformCollectionResult
 from careerflow.collection.orchestrator import CollectionOrchestrator
+from careerflow.collection.platforms import shixiseng_browser as browser
 from careerflow.collection.registry import CollectorRegistry
 from careerflow.db import get_db, insert_job, update_job_status
 from careerflow.job_export import export_jobs
@@ -21,9 +22,10 @@ from careerflow.web.preflight import collect_preflight_checks
 
 pytestmark = pytest.mark.usefixtures("offline_app")
 PLATFORM = "shixiseng"
+CONFIG = {"profile": {"allow_internship": True}}
 JOB = JobCandidate(
     platform=PLATFORM,
-    source_job_id="inn_synthetic_qa_1",
+    source_job_id="inn_syntheticQA1",
     title="数据实习生",
     company="示例公司",
     city="上海",
@@ -33,7 +35,7 @@ JOB = JobCandidate(
     jd="参与数据清洗和指标分析，维护产品数据报表。",
     company_industry="软件",
     company_size="50-150人",
-    url="https://www.shixiseng.com/intern/inn_synthetic_qa_1",
+    url="https://www.shixiseng.com/intern/inn_syntheticQA1",
 )
 
 
@@ -54,9 +56,10 @@ def db(offline_app):
 
 
 def test_registered_collector(tmp_path):
-    registry = CollectionOrchestrator({}, db_path=tmp_path / "jobs.db").registry
+    registry = CollectionOrchestrator(CONFIG, db_path=tmp_path / "jobs.db").registry
     assert PLATFORM in registry.platforms()
-    assert callable(registry.get(PLATFORM).collect)
+    with closing(get_db(tmp_path / "jobs.db")) as conn:
+        assert callable(registry.get(PLATFORM, config=CONFIG, safety_conn=conn).collect)
 
 
 def test_read_only_capabilities():
@@ -78,12 +81,14 @@ def test_dispatch_and_deduplicate_with_platform_identity(tmp_path):
     with closing(get_db(path)) as conn:
         insert_job(conn, replace(JOB, platform="boss", url="https://boss.example/1").as_job_record())
         runs = [
-            CollectionOrchestrator({}, db_path=path, registry=CollectorRegistry({PLATFORM: Collector})).run(options())
+            CollectionOrchestrator(CONFIG, db_path=path, registry=CollectorRegistry({PLATFORM: Collector})).run(
+                options()
+            )
             for _ in range(2)
         ]
         assert [req.platform for req in requests] == [PLATFORM, PLATFORM]
         assert all(req.cities == ["上海"] and req.keywords == ["数据"] for req in requests)
-        assert [run["collected_job_ids"] for run in runs] == [["shixiseng:inn_synthetic_qa_1"], []]
+        assert [run["collected_job_ids"] for run in runs] == [["shixiseng:inn_syntheticQA1"], []]
         assert [run["results"][0]["counts"]["duplicate"] for run in runs] == [1, 2]
         assert conn.execute("SELECT count(*) FROM jobs").fetchone()[0] == 2
         row = conn.execute("SELECT * FROM jobs WHERE id=?", (JOB.storage_id,)).fetchone()
@@ -97,7 +102,9 @@ def test_automatic_actions_denied_before_scheduling(offline_app, db, monkeypatch
     update_job_status(db, JOB.storage_id, "approved")
     monkeypatch.setattr("careerflow.ai.greeter.greeting_config_error", lambda *_: None)
     status, body = post(f"/api/workbench/{route}", {"job_ids": [JOB.storage_id]})
-    assert status == 403 and body["error"], body
+    assert status == {"deliver": 403, "greetings": 409}[route] and body["error"], body
+    if route == "greetings":
+        assert "平台不支持" in body["error"]
     service.task_runner.start.assert_not_called()
     assert db.execute("SELECT status FROM jobs").fetchone()[0] == "approved"
 
@@ -134,39 +141,44 @@ def test_collect_preflight_without_ai_or_boss(monkeypatch):
     diagnostics = {
         "runtime": True,
         "chrome": True,
-        "shixiseng_tab": {"url": JOB.url},
-        "shixiseng_page": {"status": "ready"},
+        "targets": [{"id": "session", "url": JOB.url}],
     }
     monkeypatch.setattr("careerflow.web.preflight.run_browser_diagnostics", lambda *_: diagnostics)
-    checks = collect_preflight_checks("collect", {}, options())
+    checks = collect_preflight_checks("collect", CONFIG, options())
     ai.assert_not_called()
     assert not [c for c in checks if c["status"] == "error" or c["id"].startswith("boss_")]
     assert any(PLATFORM in str(c) or "实习僧" in str(c) for c in checks)
 
 
-# Provisional browser injection follows the existing Liepin collector contract.
-# Keep the platform-specific page adapter here, separate from orchestration assertions.
-def page_collector(card, detail, monkeypatch):
-    from careerflow.collection.platforms import shixiseng
+class InstantEvent(Event):
+    def wait(self, timeout=None):
+        return self.is_set()
 
-    monkeypatch.setattr("careerflow.throttle.SendWindowChecker.is_active", lambda *_: True)
-    monkeypatch.setattr(shixiseng, "should_take_day_off", lambda *_: False, raising=False)
 
-    def evaluate(target, script):
-        if script == shixiseng.JS_EXTRACT_LIST:
-            return json.dumps({"status": "ready", "jobs": [card]})
-        assert script == shixiseng.JS_EXTRACT_DETAIL
-        return json.dumps({"status": "ready", **detail})
+def page_runtime(card, detail):
+    tabs = {"session": JOB.url}
 
-    browser = SimpleNamespace(
-        new_tab=lambda url, **kw: url,
-        close_tab=lambda target: True,
+    def navigate(tab, url):
+        tabs[tab] = url
+        return True
+
+    def evaluate(tab, script, timeout):
+        if script == browser.READ_SESSION:
+            assert tab == "session"
+            return {"loggedIn": True}
+        if script == browser.READ_RESULTS:
+            return {"url": tabs[tab], "jobs": [card["url"]], "titles": {card["url"]: card["title"]}}
+        assert script == browser.READ_DETAIL and tabs[tab] == card["url"]
+        return detail
+
+    return SimpleNamespace(
+        get_page_targets=lambda: [{"id": "session", "url": JOB.url}],
+        new_tab=lambda url: "temporary",
+        navigate=navigate,
+        close_tab=tabs.pop,
         evaluate=evaluate,
-        wait_for_load=lambda *a, **kw: True,
-        scroll=lambda *a, **kw: True,
-        navigate_action=None,
+        wait_for_load=lambda tab, timeout: True,
     )
-    return shixiseng.ShixisengCollector(browser=browser, sleep=lambda _: None)
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["retain-detail", "backfill-old-card"])
@@ -182,16 +194,26 @@ def test_detail_enrichment_and_city_attribution(tmp_path, legacy, monkeypatch):
         "company_industry": JOB.company_industry,
         "company_size": JOB.company_size,
     }
-    collector = page_collector(card, detail, monkeypatch)
+    payload = {**detail, "address": "上海市浦东新区", "header": ["杭州"], "facts": f"{JOB.salary} 本科"}
+    for key in ("city", "salary", "education"):
+        del payload[key]
+
+    def make_collector(config, conn):
+        return browser.BrowserShixisengCollector(config, conn, runtime=page_runtime(card, payload))
+
+    monkeypatch.setattr("careerflow.collection.orchestrator.BrowserShixisengCollector", make_collector)
     with closing(get_db(path)) as conn:
         if legacy:
             insert_job(
-                conn, replace(JOB, jd="", education="", salary="", company_industry="", company_size="").as_job_record()
+                conn,
+                replace(
+                    JOB, city="", jd="", education="", salary="", company_industry="", company_size=""
+                ).as_job_record(),
             )
-        run = CollectionOrchestrator({}, db_path=path, registry=CollectorRegistry({PLATFORM: lambda: collector}))
+        run = CollectionOrchestrator({**CONFIG, "_workbench_stop_event": InstantEvent()}, db_path=path)
         result = run.run(options())
         assert result["collected_job_ids"] == ([] if legacy else [JOB.storage_id]), result
         (row,) = conn.execute("SELECT * FROM jobs")
         assert row["id"] == JOB.storage_id
-        for field in ("city", "education", "jd", "salary", "company_size", "company_industry"):
-            assert row[field] == detail[field]
+        fields = ("city", "education", "jd", "salary", "title", "company", "company_size", "company_industry")
+        assert {key: row[key] for key in fields} == {key: detail[key] for key in fields}
