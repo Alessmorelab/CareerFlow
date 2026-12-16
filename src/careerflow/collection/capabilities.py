@@ -1,5 +1,13 @@
 """Server-side capability boundaries for platform-specific workflows."""
 
+PLATFORM_LABELS = {
+    "boss": "BOSS 直聘",
+    "zhilian": "智联招聘",
+    "51job": "前程无忧",
+    "liepin": "猎聘",
+    "shixiseng": "实习僧",
+}
+
 PLATFORM_CAPABILITIES: dict[str, frozenset[str]] = {
     "boss": frozenset({"collect", "score", "greet", "deliver", "monitor"}),
     # New platforms start read-only. Delivery and monitoring stay locked until
@@ -7,6 +15,7 @@ PLATFORM_CAPABILITIES: dict[str, frozenset[str]] = {
     # the maintainer explicitly enables those capabilities in a later change.
     "zhilian": frozenset({"collect", "score", "greet"}),
     "51job": frozenset({"collect", "score", "greet"}),
+    "shixiseng": frozenset({"collect", "score"}),
     "liepin": frozenset({"collect", "score", "greet"}),
 }
 

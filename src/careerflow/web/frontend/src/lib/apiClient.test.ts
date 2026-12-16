@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiClient, ApiError, getCsrfToken } from './apiClient'
+import { apiClient, ApiError, buildAiModelsPayload, fetchConfigModels, getCsrfToken } from './apiClient'
 import { useAppStore } from '@/store/useAppStore'
 
 function setMetaToken(token: string | null) {
@@ -70,5 +70,84 @@ describe('apiClient & CSRF token handling', () => {
     const toasts = useAppStore.getState().toasts
     expect(toasts.length).toBeGreaterThan(0)
     expect(toasts[0].title).toContain('安全令牌')
+  })
+
+  it('extracts backend detail and message fields without swallowing error context', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'SSL 证书校验失败：unable to get local issuer certificate' }), {
+          status: 502,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: '拉取失败', detail: '上游返回 401 Invalid API Key' }), {
+          status: 400,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: '代理连接超时' }), {
+          status: 504,
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiClient.post('/api/config/models', { ai: {} }, { silent: true })).rejects.toThrow(
+      'SSL 证书校验失败：unable to get local issuer certificate',
+    )
+    await expect(apiClient.post('/api/config/models', { ai: {} }, { silent: true })).rejects.toThrow(
+      '拉取失败；上游返回 401 Invalid API Key',
+    )
+    await expect(apiClient.post('/api/config/models', { ai: {} }, { silent: true })).rejects.toThrow(
+      '代理连接超时',
+    )
+  })
+
+  it('passes full draft ai payload including boolean trust_env to POST /api/config/models', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ models: ['deepseek-chat', 'deepseek-reasoner'] }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(buildAiModelsPayload({ service: 'deepseek', base_url: 'https://api.deepseek.com' })).toMatchObject({
+      service: 'deepseek',
+      base_url: 'https://api.deepseek.com',
+      trust_env: false,
+    })
+
+    const models = await fetchConfigModels({
+      service: 'custom',
+      provider: 'openai_compatible',
+      base_url: 'https://proxy.example.com/v1',
+      api_key: 'sk-test-123',
+      trust_env: true,
+      timeout_seconds: 90,
+    })
+
+    expect(models).toEqual(['deepseek-chat', 'deepseek-reasoner'])
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/config/models')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ai: {
+        service: 'custom',
+        provider: 'openai_compatible',
+        base_url: 'https://proxy.example.com/v1',
+        api_key: 'sk-test-123',
+        trust_env: true,
+        timeout_seconds: 90,
+      },
+    })
+  })
+
+  it('surfaces backend error/detail even on 200 payload with empty models', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ models: [], detail: '当前接口未开放 /models 列表' }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fetchConfigModels({ service: 'custom', trust_env: false })).rejects.toThrow(
+      '当前接口未开放 /models 列表',
+    )
   })
 })

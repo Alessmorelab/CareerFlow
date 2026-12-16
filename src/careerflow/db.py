@@ -9,6 +9,7 @@ from threading import Lock
 from typing import Any
 
 from careerflow.clock import Clock
+from careerflow.collection.capabilities import PLATFORM_LABELS
 from careerflow.employment import BOSS_INTERNSHIP_CARD
 from careerflow.job_filters import parse_hr_active_days, parse_monthly_salary_k
 from careerflow.job_ids import MAX_JOB_IDS, normalize_job_ids
@@ -33,7 +34,8 @@ MANUAL_STATUS_PROTECTED = {"sent", "replied", "resume_sent", "needs_resume", "fo
 DELETION_PROTECTED_HISTORY_ACTIONS = {
     "sent", "manual_sent", "replied", "resume_sent", "needs_resume", "follow_up_sent", "reply_pending", "auto_replied",
 }
-EXTERNAL_MANUAL_SEND_PLATFORMS = {"zhilian", "51job", "liepin"}
+EXTERNAL_MANUAL_SEND_PLATFORMS = {"zhilian", "51job", "liepin", "shixiseng"}
+_EXTERNAL_MANUAL_SEND_LABELS = {key: PLATFORM_LABELS[key] for key in EXTERNAL_MANUAL_SEND_PLATFORMS}
 
 
 def _default_outsourcing_rules() -> Rules:
@@ -472,7 +474,7 @@ def mark_external_jobs_sent(conn: sqlite3.Connection, job_ids: Any, *, confirmed
         if row.get("deleted_at") is not None:
             reasons.append("岗位已进入回收站")
         if platform not in EXTERNAL_MANUAL_SEND_PLATFORMS:
-            reasons.append("仅智联招聘、前程无忧和猎聘支持手动标记已发送")
+            reasons.append("仅智联招聘、前程无忧、猎聘和实习僧支持手动标记已发送")
         if reasons:
             blocked.append({"job_id": job_id, "reasons": reasons})
         elif str(row.get("status") or "") in completed_statuses:
@@ -482,12 +484,11 @@ def mark_external_jobs_sent(conn: sqlite3.Connection, job_ids: Any, *, confirmed
     if blocked:
         raise JobManualSentConflictError("存在不允许手动标记的岗位，批量操作已整体拒绝", blocked=blocked)
 
-    platform_labels = {"zhilian": "智联招聘", "51job": "前程无忧", "liepin": "猎聘"}
     with conn:
         for row in pending_rows:
             job_id = str(row["id"])
             platform = str(row.get("source_platform") or "")
-            platform_label = platform_labels.get(platform, platform)
+            platform_label = _EXTERNAL_MANUAL_SEND_LABELS.get(platform, platform)
             detail = f"用户在{platform_label}完成投递后手动标记"
             conn.execute(
                 "UPDATE jobs SET status = 'sent', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL",
@@ -635,6 +636,42 @@ def insert_job(
 ) -> bool:
     """Backward-compatible insert entry point; returns whether it was new."""
     return insert_job_if_new(conn, job, rules=rules)
+
+
+def shixiseng_detail_updates(conn: sqlite3.Connection, job: dict[str, Any]) -> tuple[sqlite3.Row | None, dict[str, Any]]:
+    """Find newly known details for an active job, including older list-only records."""
+    if job.get("source_platform") != "shixiseng" or not job.get("source_job_id"):
+        return None, {}
+    row = conn.execute(
+        "SELECT * FROM jobs WHERE source_platform = 'shixiseng' AND source_job_id = ? AND deleted_at IS NULL",
+        (job["source_job_id"],),
+    ).fetchone()
+    if row is None:
+        return None, {}
+    placeholders = {"title": "职位名称待核对", "company": "公司未知", "recruitment_type": "unknown"}
+    updates = {}
+    for field in (
+        "title", "company", "company_industry", "company_size", "city", "salary", "education", "jd", "recruitment_type",
+    ):
+        unknown = {"", placeholders.get(field, "")}
+        value = job.get(field)
+        if str(row[field] or "").strip() in unknown and str(value or "").strip() not in unknown:
+            updates[field] = value
+    return row, updates
+
+
+def fill_shixiseng_job_details(conn: sqlite3.Connection, job: dict[str, Any], *, rules: Rules) -> bool:
+    """Fill missing fields while the caller owns a write transaction."""
+    row, updates = shixiseng_detail_updates(conn, job)
+    if row is None or not updates:
+        return False
+    updates.update(compute_outsourcing_columns({**dict(row), **updates}, rules))
+    assignments = ", ".join(f"{field} = ?" for field in updates)
+    cursor = conn.execute(
+        f"UPDATE jobs SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL",
+        (*updates.values(), row["id"]),
+    )
+    return cursor.rowcount == 1
 
 
 def update_job_score(conn: sqlite3.Connection, job_id: str, score: int, reason: str, *, commit=True) -> None:

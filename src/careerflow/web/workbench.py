@@ -11,7 +11,7 @@ from uuid import uuid4
 from bottle import HTTPResponse, request, response
 
 from careerflow.clock import Clock
-from careerflow.collection.capabilities import platform_supports
+from careerflow.collection.capabilities import PLATFORM_LABELS, platform_supports
 from careerflow.collection.orchestrator import normalize_collection_options
 from careerflow.collection_run_store import (
     boss_resume_options,
@@ -444,7 +444,7 @@ class WorkbenchRoutes:
                 if collection_only:
                     return self._json_response(
                         {
-                            "error": "智联和前程无忧当前只支持单独采集，不能进入发送全流程",
+                            "error": "智联、前程无忧、猎聘和实习僧当前只支持单独采集，不能进入发送全流程",
                             "collection_only_platforms": collection_only,
                         },
                         400,
@@ -473,7 +473,7 @@ class WorkbenchRoutes:
                         "enabled": platform in selected_platforms,
                         "search": value,
                     }
-                for platform in ("boss", "zhilian", "51job", "liepin"):
+                for platform in PLATFORM_LABELS:
                     if platform not in selected_platforms and isinstance(platform_configs.get(platform), dict):
                         platform_configs[platform]["enabled"] = False
                 base_config["platforms"] = platform_configs
@@ -744,11 +744,13 @@ class WorkbenchRoutes:
                 try:
                     placeholders = ",".join("?" for _ in job_ids)
                     rows = db.execute(
-                        f"SELECT id, status, greeting_reviewed_at FROM jobs WHERE deleted_at IS NULL AND id IN ({placeholders})",
+                        f"SELECT id, status, source_platform, greeting_reviewed_at FROM jobs WHERE deleted_at IS NULL AND id IN ({placeholders})",
                         job_ids,
                     ).fetchall()
                 finally:
                     db.close()
+                if any(not platform_supports(row["source_platform"] or "boss", "greet") for row in rows):
+                    return self._json_response({"error": "所选平台不支持生成招呼语，请通过原始链接手动投递。"}, 409)
                 by_id = {str(row["id"]): str(row["status"] or "") for row in rows}
                 invalid_ids = [job_id for job_id in job_ids if by_id.get(job_id) not in GREETING_ALLOWED_STATUSES]
                 if invalid_ids:

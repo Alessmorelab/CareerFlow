@@ -17,7 +17,12 @@ import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
 import { parseHistoryDetail } from '@/lib/historyDetail'
 import { getActionLabel } from '@/lib/status'
-import { PLATFORM_SHORT_LABELS } from '@/lib/platforms'
+import {
+  getPlatformBadgeClassName,
+  getPlatformShortLabel,
+  isReadonlyPlatform,
+  safePlatformUrl,
+} from '@/lib/platforms'
 import { confirmAction, toast } from '@/store/useAppStore'
 import type {
   HistoryCategory,
@@ -105,23 +110,8 @@ export function extractConversationMessages(item: HistoryItem): HistoryMessage[]
 }
 
 function safeExternalUrl(value: string | undefined, platform: string) {
-  if (!value) return ''
-  try {
-    const url = new URL(value)
-    if (url.protocol !== 'https:') return ''
-    const allowedDomain =
-      platform === 'zhilian'
-        ? 'zhaopin.com'
-        : platform === '51job'
-          ? '51job.com'
-          : platform === 'liepin'
-            ? 'liepin.com'
-            : ''
-    if (!allowedDomain) return ''
-    return url.hostname === allowedDomain || url.hostname.endsWith(`.${allowedDomain}`) ? url.href : ''
-  } catch {
-    return ''
-  }
+  if (!isReadonlyPlatform(platform)) return ''
+  return safePlatformUrl(value, platform) || ''
 }
 
 export default function OutreachPage() {
@@ -423,11 +413,12 @@ export default function OutreachPage() {
         <div className="space-y-3">
           {items.map(item => {
             const platform = item.platform || item.source_platform || 'boss'
+            const isReadonly = isReadonlyPlatform(platform)
             const jobTitle = item.job_title || item.title || '岗位记录'
-            const canReply = item.action === 'reply_pending'
-            const isDetected = item.action === 'hr_reply_detected'
-            const isResumeFailure = item.action === 'resume_failed'
-            const isResumeRequest = item.action === 'needs_resume'
+            const canReply = !isReadonly && item.action === 'reply_pending'
+            const isDetected = !isReadonly && item.action === 'hr_reply_detected'
+            const isResumeFailure = !isReadonly && item.action === 'resume_failed'
+            const isResumeRequest = !isReadonly && item.action === 'needs_resume'
             const isFollowUp = item.action === 'follow_up_sent'
             const messages = extractConversationMessages(item)
             const targetUrl = safeExternalUrl(item.url, platform)
@@ -452,7 +443,12 @@ export default function OutreachPage() {
                       <h3 className="text-sm font-semibold text-foreground">
                         {item.company || '未知公司'} · {jobTitle}
                       </h3>
-                      <span className="text-xs text-muted">{PLATFORM_SHORT_LABELS[platform] || platform}</span>
+                      <span
+                        className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(platform)}`}
+                      >
+                        {getPlatformShortLabel(platform)}
+                        {isReadonly ? ' · 只读' : ''}
+                      </span>
                       <Badge variant={item.action as any}>{getActionLabel(item.action)}</Badge>
                       {item.hr_name && (
                         <span className="text-xs text-muted">HR：{item.hr_name}</span>
@@ -517,6 +513,12 @@ export default function OutreachPage() {
                       )}
                       {openChatBusy ? '定位中…' : platform === 'boss' ? '打开聊天对话' : '打开原平台'}
                     </Button>
+
+                    {isReadonly && (
+                      <p className="text-[11px] leading-4 text-muted">
+                        只读平台不支持自动发送招呼语或简历，请在原平台查看沟通。
+                      </p>
+                    )}
 
                     {isDetected && (
                       <Button

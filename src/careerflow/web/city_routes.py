@@ -90,6 +90,11 @@ class CityRoutes:
     @route("/api/cities/refresh", method="POST")
     def api_city_refresh(self):
         platform = request.params.get("platform", "").strip().lower()
+        if platform == "shixiseng":
+            return self._json_response(
+                {"ok": False, "source": "local", "using_local_data": True, "error": "实习僧使用通用城市名称，无需联网刷新。"},
+                409,
+            )
         if platform in {"zhilian", "51job", "liepin"}:
             label = "智联" if platform == "zhilian" else "51job" if platform == "51job" else "猎聘"
             return self._json_response(

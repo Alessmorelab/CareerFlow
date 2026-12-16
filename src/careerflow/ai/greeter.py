@@ -11,6 +11,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from careerflow.ai.credentials import AIRequestError, call_anthropic_text
 from careerflow.cancellation import OperationCancelled, run_cancellable
+from careerflow.collection.capabilities import platform_supports
 from careerflow.collection.text import clean_job_description
 from careerflow.db import (
     GREETING_ALLOWED_STATUSES,
@@ -688,7 +689,8 @@ def generate_greetings(config: dict, job_ids: list[str] | None = None, db_path=N
         allowed_jobs = [
             job
             for job in jobs
-            if str(job.get("status") or "approved") in GREETING_ALLOWED_STATUSES
+            if platform_supports(str(job.get("source_platform") or "boss"), "greet")
+            and str(job.get("status") or "approved") in GREETING_ALLOWED_STATUSES
         ]
         conflict_ids = [
             str(job["id"])

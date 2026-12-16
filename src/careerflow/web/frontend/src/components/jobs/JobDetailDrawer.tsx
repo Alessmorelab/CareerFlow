@@ -14,7 +14,13 @@ import { OutsourcingBadge } from '@/components/jobs/OutsourcingBadge'
 import { InterviewPreparation } from '@/components/jobs/InterviewPreparation'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
-import { PLATFORM_LABELS } from '@/lib/platforms'
+import {
+  getPlatformBadgeClassName,
+  getPlatformLabel,
+  isReadonlyPlatform,
+  platformSupportsAutoResume,
+  safePlatformUrl,
+} from '@/lib/platforms'
 import { getStatusLabel } from '@/lib/status'
 import { confirmAction, toast } from '@/store/useAppStore'
 import type {
@@ -52,28 +58,8 @@ async function waitForGreetTask(taskId: string, timeoutMs = 120000): Promise<Wor
   return null
 }
 
-function safePlatformUrl(job: Job): string | null {
-  const platform = job.source_platform || 'boss'
-  if (platform !== 'boss' && platform !== 'zhilian' && platform !== '51job' && platform !== 'liepin') {
-    return null
-  }
-  try {
-    const parsed =
-      platform === 'boss' ? new URL(job.url || '', 'https://www.zhipin.com') : new URL(job.url || '')
-    if (parsed.protocol !== 'https:') return null
-    const rootDomain =
-      platform === 'boss'
-        ? 'zhipin.com'
-        : platform === 'zhilian'
-          ? 'zhaopin.com'
-          : platform === '51job'
-            ? '51job.com'
-            : 'liepin.com'
-    if (parsed.hostname !== rootDomain && !parsed.hostname.endsWith(`.${rootDomain}`)) return null
-    return parsed.toString()
-  } catch {
-    return null
-  }
+function safeJobDetailUrl(job: Job): string | null {
+  return safePlatformUrl(job.url, job.source_platform)
 }
 
 export function JobDetailDrawer({
@@ -137,11 +123,12 @@ export function JobDetailDrawer({
   if (!currentJob) return null
 
   const platform = currentJob.source_platform || 'boss'
-  const isExternalPlatform = platform === 'zhilian' || platform === '51job' || platform === 'liepin'
+  const isExternalPlatform = isReadonlyPlatform(platform)
+  const canAutoResume = platformSupportsAutoResume(platform)
   const alreadySent = ['sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent'].includes(
     currentJob.status,
   )
-  const jobUrl = safePlatformUrl(currentJob)
+  const jobUrl = safeJobDetailUrl(currentJob)
   const reviewed = Boolean(currentJob.greeting_reviewed_at)
   const selectionPending = currentJob.greeting_selection === 'pending'
 
@@ -242,8 +229,10 @@ export function JobDetailDrawer({
         <div className="flex items-start justify-between gap-4 border-b border-card-border px-6 py-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-[3px] bg-surface-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
-                {PLATFORM_LABELS[platform] || 'BOSS 直聘'}
+              <span
+                className={`rounded-[3px] px-2 py-0.5 text-[11px] font-semibold ${getPlatformBadgeClassName(platform)}`}
+              >
+                {getPlatformLabel(platform)}
                 {isExternalPlatform ? ' · 只读采集' : ''}
               </span>
               <Badge variant={currentJob.status as any}>{getStatusLabel(currentJob.status)}</Badge>
@@ -390,6 +379,11 @@ export function JobDetailDrawer({
                 )}
               </div>
             </div>
+            {isExternalPlatform && (
+              <p className="mt-2 text-xs text-muted">
+                {getPlatformLabel(platform)}为只读平台，不支持自动发送招呼语或简历；可复制文案到原平台投递后点击上方“人工标记已投”。
+              </p>
+            )}
             {reviewed && (
               <p className="mt-2 text-xs text-muted">最终发送版本已人工确认；如需调整，请手动编辑。</p>
             )}
@@ -430,7 +424,7 @@ export function JobDetailDrawer({
                     下载简历
                   </Button>
                 )}
-                {!isExternalPlatform && currentJob.status === 'needs_resume' && (
+                {canAutoResume && currentJob.status === 'needs_resume' && (
                   <Button
                     type="button"
                     size="sm"

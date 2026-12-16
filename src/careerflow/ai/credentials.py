@@ -440,7 +440,13 @@ def list_ai_models(config: dict) -> list[str]:
     if anthropic and not base.endswith("/v1"):
         endpoint = f"{base}/v1/models"
     if public_only:
-        with httpx.Client(transport=PublicModelTransport(trust_env=False), trust_env=False) as client:
+        trust_env = config.get("ai", {}).get("trust_env") is True
+        try:
+            # Automatic proxy mounts would bypass the DNS-pinning transport.
+            transport = PublicModelTransport(trust_env=trust_env, destination=url)
+        except Exception:
+            raise AIRequestError("network", "模型服务代理或证书配置无效，请检查网络设置") from None
+        with httpx.Client(transport=transport, trust_env=False) as client:
             return _fetch_model_ids(client.get, endpoint, base, url, headers, anthropic)
 
     def get(endpoint, **kwargs):
@@ -453,15 +459,26 @@ def _fetch_model_ids(get, endpoint, base, url, headers, anthropic):
     params = {"limit": 1000} if anthropic else {}
     models: set[str] = set()
     cursors: set[str] = set()
+    fallback = not anthropic and not url.path.rstrip("/")
     while True:
         try:
             result = get(endpoint, headers=headers, params=params, timeout=15, follow_redirects=False)
-            # Some compatible services expose /v1/models at an unversioned base.
-            if result.status_code == 404 and not url.path.rstrip("/") and not anthropic:
-                endpoint = f"{base}/v1/models"
-                result = get(endpoint, headers=headers, timeout=15, follow_redirects=False)
+            if fallback and result.status_code in {404, 405}:
+                endpoint, fallback = f"{base}/v1/models", False
+                continue
             result.raise_for_status()
-            payload = result.json()
+            try:
+                media = result.headers.get("content-type", "").partition(";")[0].strip().lower()
+                if fallback and media and not media.endswith(("/json", "+json")):
+                    raise ValueError
+                payload = result.json()
+                if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+                    raise ValueError
+            except ValueError:
+                if not fallback:
+                    raise
+                endpoint, fallback = f"{base}/v1/models", False
+                continue
         except ModelDestinationError as exc:
             raise AIRequestError("invalid_url", str(exc)) from None
         except ValueError:
@@ -470,8 +487,6 @@ def _fetch_model_ids(get, endpoint, base, url, headers, anthropic):
             if getattr(getattr(exc, "response", None), "status_code", None) in {404, 405}:
                 raise AIRequestError("unsupported", "该地址不支持获取模型列表，请检查 Base URL 或手动填写模型 ID") from None
             raise normalize_ai_error(exc) from None
-        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-            raise AIRequestError("invalid_response", "接口返回的模型列表格式不正确，可手动填写模型 ID")
         models.update(
             item["id"].strip() for item in payload["data"]
             if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()

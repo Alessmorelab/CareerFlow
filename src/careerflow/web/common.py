@@ -4,6 +4,7 @@ import json
 
 from bottle import response
 
+from careerflow.collection.capabilities import PLATFORM_LABELS, platform_supports
 from careerflow.config import load_config
 from careerflow.db import (
     HISTORY_CATEGORIES,
@@ -104,6 +105,13 @@ class CommonServices:
     def _serialize_job(self, item, *, config=None):
         """Expose outsourcing, employment, and greeting state in one API representation."""
         record = serialize_job(dict(item))
+        platform = str(record.get("source_platform") or "boss")
+        record.update(
+            source_platform_label=PLATFORM_LABELS.get(platform, platform),
+            supports_collection=platform_supports(platform, "collect"),
+            supports_auto_greeting=platform_supports(platform, "greet"),
+            supports_delivery=platform_supports(platform, "deliver"),
+        )
         record["employment_type"] = classify_employment(record)
         record["employment_review"] = internship_rejection(
             record, config if config is not None else self.load_config(self.config_path)

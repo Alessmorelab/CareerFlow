@@ -26,8 +26,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CityMultiSelect, type CityOption } from '@/components/config/CityMultiSelect'
 import { ResumeUploadSection } from '@/components/config/ResumeUploadSection'
 import { SendWindowsInput, sendWindowsError } from '@/components/config/SendWindowsInput'
-import { apiClient } from '@/lib/apiClient'
-import { PLATFORM_LABELS, PLATFORM_SHORT_LABELS } from '@/lib/platforms'
+import { apiClient, fetchConfigModels } from '@/lib/apiClient'
+import {
+  PLATFORM_LABELS,
+  PLATFORM_META,
+  PLATFORM_SHORT_LABELS,
+  SUPPORTED_PLATFORMS,
+  isReadonlyPlatform,
+  isSupportedPlatform,
+  type PlatformId,
+} from '@/lib/platforms'
 import { confirmAction, toast } from '@/store/useAppStore'
 
 const AI_SERVICES = {
@@ -62,7 +70,6 @@ const AI_SERVICES = {
 } as const
 
 type AiService = keyof typeof AI_SERVICES
-type PlatformId = 'boss' | 'zhilian' | '51job' | 'liepin'
 export type SettingsTab = 'profile' | 'platforms' | 'ai' | 'scoring_risk' | 'monitor'
 
 const SETTINGS_TABS: Array<{ key: SettingsTab; label: string; icon: typeof UserRound; tour: string }> = [
@@ -141,6 +148,7 @@ export default function SettingsPage() {
   const [zhilianCityOptions, setZhilianCityOptions] = useState<CityOption[]>([])
   const [job51CityOptions, setJob51CityOptions] = useState<CityOption[]>([])
   const [liepinCityOptions, setLiepinCityOptions] = useState<CityOption[]>([])
+  const [shixisengCityOptions, setShixisengCityOptions] = useState<CityOption[]>([])
   const [cityRefreshing, setCityRefreshing] = useState(false)
   const [cityMessage, setCityMessage] = useState('')
 
@@ -163,6 +171,7 @@ export default function SettingsPage() {
     config?.ai?.api_key_masked,
     config?.ai?.auth_token_masked,
     config?.ai?.clear_credentials,
+    config?.ai?.trust_env,
   ])
 
   useEffect(() => {
@@ -173,7 +182,7 @@ export default function SettingsPage() {
           silent: true,
         })
         if (disposed) return
-        if (Array.isArray(data?.cities)) setter(data.cities)
+        if (data?.ok !== false && Array.isArray(data?.cities)) setter(data.cities)
         if (reportError && data && data.ok === false) {
           setCityMessage(data.error || '本地城市列表读取失败')
         }
@@ -185,6 +194,7 @@ export default function SettingsPage() {
     void loadCities('/api/cities?platform=zhilian', setZhilianCityOptions)
     void loadCities('/api/cities?platform=51job', setJob51CityOptions)
     void loadCities('/api/cities?platform=liepin', setLiepinCityOptions)
+    void loadCities('/api/cities?platform=shixiseng', setShixisengCityOptions)
     return () => {
       disposed = true
     }
@@ -227,30 +237,33 @@ export default function SettingsPage() {
     modelRequest.current = controller
     setModelList({ loading: true, models: [] })
     try {
-      const data = await apiClient.post<{ models?: unknown }>(
-        '/api/config/models',
-        { ai: config?.ai || {} },
-        { signal: controller.signal, silent: true, errorMessage: '获取模型列表失败' },
+      const models = await fetchConfigModels(
+        {
+          ...(config?.ai || {}),
+          service: currentAiService,
+          provider: AI_SERVICES[currentAiService].provider,
+          base_url: typeof config?.ai?.base_url === 'string' ? config.ai.base_url : '',
+          trust_env: Boolean(config?.ai?.trust_env),
+        },
+        { signal: controller.signal },
       )
-      if (!Array.isArray(data?.models) || !data.models.every((m: unknown) => typeof m === 'string')) {
-        throw new Error('模型列表格式不正确，可手动填写模型 ID')
-      }
       if (!controller.signal.aborted) {
         setModelList({
           loading: false,
-          models: data.models as string[],
-          message: data.models.length
-            ? `已获取 ${data.models.length} 个可用模型，请选择或手动填写。`
-            : '服务商未返回可用模型，请手动填写模型 ID。',
+          models,
+          message: models.length
+            ? `已获取 ${models.length} 个可用模型，请选择或手动填写。`
+            : '服务商未返回可用模型，请直接手动填写自定义模型 ID，不影响保存配置。',
         })
       }
     } catch (err) {
       if (!controller.signal.aborted) {
+        const reason = err instanceof Error && err.message.trim() ? err.message.trim() : '获取模型列表失败，请重试'
         setModelList({
           loading: false,
           models: [],
           error: true,
-          message: err instanceof Error ? err.message : '获取模型列表失败，请重试',
+          message: reason,
         })
       }
     }
@@ -392,9 +405,17 @@ export default function SettingsPage() {
     updatePlatformSearch('boss', `filters.${key}`, next)
   }
 
+  const cityOptionsForPlatform = (platform: PlatformId): CityOption[] => {
+    if (platform === 'zhilian') return zhilianCityOptions
+    if (platform === '51job') return job51CityOptions
+    if (platform === 'liepin') return liepinCityOptions
+    if (platform === 'shixiseng') return shixisengCityOptions.length > 0 ? shixisengCityOptions : cityOptions
+    return cityOptions
+  }
+
   const updatePlatformCities = (platform: PlatformId, cities: string[]) => {
     const platformCityOptions =
-      platform === 'zhilian' ? zhilianCityOptions : platform === 'liepin' ? liepinCityOptions : job51CityOptions
+      platform === 'shixiseng' ? shixisengCityOptions : cityOptionsForPlatform(platform)
     const cityCodes =
       platform !== 'boss'
         ? Object.fromEntries(
@@ -420,10 +441,7 @@ export default function SettingsPage() {
 
   const setPlatformEnabled = (platform: PlatformId, enabled: boolean) => {
     const currentOrder: PlatformId[] = Array.isArray(config?.collection?.default_order)
-      ? config.collection.default_order.filter(
-          (item: unknown): item is PlatformId =>
-            item === 'boss' || item === 'zhilian' || item === '51job' || item === 'liepin',
-        )
+      ? config.collection.default_order.filter(isSupportedPlatform)
       : (['boss'] as PlatformId[])
     const nextOrder = enabled
       ? [...currentOrder, ...(!currentOrder.includes(platform) ? [platform] : [])]
@@ -435,15 +453,10 @@ export default function SettingsPage() {
   }
 
   const setCollectionOrder = (value: string) => {
-    const enabled = (['boss', 'zhilian', '51job', 'liepin'] as PlatformId[]).filter(
-      platform => config?.platforms?.[platform]?.enabled !== false,
+    const enabled = SUPPORTED_PLATFORMS.filter(
+      platform => (config?.platforms?.[platform]?.enabled ?? platform === 'boss') !== false,
     )
-    const requested = value
-      .split(',')
-      .filter(
-        (item): item is PlatformId =>
-          item === 'boss' || item === 'zhilian' || item === '51job' || item === 'liepin',
-      )
+    const requested = value.split(',').filter(isSupportedPlatform)
     const next = [...requested, ...enabled.filter(platform => !requested.includes(platform))]
     updateConfig('collection.default_order', next.length ? next : ['boss'])
   }
@@ -479,8 +492,27 @@ export default function SettingsPage() {
   const bossTheoreticalPages = bossEstimateKeywords.length * bossEstimateCities.length * bossEstimateMaxPages
   const bossDailySearchLimit = Math.max(Number(config.collection?.daily_search_page_limit) || 60, 1)
   const bossTheoreticalExceedsLimit = bossTheoreticalPages > bossDailySearchLimit
-  const guidePlatform = (['boss', 'zhilian', '51job', 'liepin'] as PlatformId[]).find(
+  const guidePlatform = SUPPORTED_PLATFORMS.find(
     platform => config.platforms?.[platform]?.enabled ?? platform === 'boss',
+  )
+  const currentCollectionOrderValue: string = Array.isArray(config.collection?.default_order)
+    ? config.collection.default_order.filter(isSupportedPlatform).join(',') || 'boss'
+    : 'boss'
+  const presetCollectionOrders = [
+    { value: 'boss', label: 'BOSS 直聘' },
+    { value: 'zhilian', label: '智联招聘' },
+    { value: 'boss,zhilian', label: 'BOSS → 智联' },
+    { value: 'zhilian,boss', label: '智联 → BOSS' },
+    { value: '51job', label: '前程无忧' },
+    { value: 'liepin', label: '猎聘' },
+    { value: 'shixiseng', label: '实习僧' },
+    { value: 'boss,shixiseng', label: 'BOSS → 实习僧' },
+    { value: 'boss,zhilian,51job', label: 'BOSS → 智联 → 51job' },
+    { value: 'boss,zhilian,51job,liepin', label: 'BOSS → 智联 → 51job → 猎聘' },
+    { value: 'boss,zhilian,51job,liepin,shixiseng', label: 'BOSS → 智联 → 51job → 猎聘 → 实习僧' },
+  ]
+  const hasCustomCollectionOrder = !presetCollectionOrders.some(
+    option => option.value === currentCollectionOrderValue,
   )
 
   return (
@@ -709,18 +741,15 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="border-l-[3px] border-card-border py-0.5 pl-3 text-xs leading-5 text-muted">
-              BOSS 直聘支持完整采集、评分、人工确认低频投递与回复监测；智联招聘、前程无忧（51job）与猎聘仅支持只读采集、AI 评分、招呼语生成与人工标记已投，严禁自动发送或监听。
+              BOSS 直聘支持完整采集、评分、人工确认低频投递与回复监测；智联招聘、前程无忧（51job）、猎聘与实习僧仅支持只读采集、AI 评分、招呼语生成与人工标记已投，严禁自动发送或监听。
             </p>
 
-            {(['boss', 'zhilian', '51job', 'liepin'] as PlatformId[]).map(platform => {
+            {SUPPORTED_PLATFORMS.map(platform => {
               const search = platformSearch(platform)
               const label = PLATFORM_LABELS[platform]
-              const platformCityOptions =
-                platform === 'zhilian'
-                  ? zhilianCityOptions
-                  : platform === 'liepin'
-                    ? liepinCityOptions
-                    : job51CityOptions
+              const platformCityOptions = cityOptionsForPlatform(platform)
+              const usingShixisengFallback =
+                platform === 'shixiseng' && shixisengCityOptions.length === 0 && cityOptions.length > 0
               const enabled = config.platforms?.[platform]?.enabled ?? platform === 'boss'
               const cities =
                 Array.isArray(search.cities) && search.cities.length
@@ -751,7 +780,7 @@ export default function SettingsPage() {
                         className="h-4 w-4 accent-primary"
                       />
                       {label}
-                      {platform !== 'boss' && (
+                      {isReadonlyPlatform(platform) && (
                         <span className="rounded-[3px] bg-info-soft px-2 py-0.5 text-[11px] font-semibold text-info">
                           只读采集
                         </span>
@@ -802,7 +831,7 @@ export default function SettingsPage() {
                                     .filter(Boolean),
                                 )
                               }
-                              placeholder={platform === '51job' ? '如：上海' : '如：深圳'}
+                              placeholder={PLATFORM_META[platform].cityPlaceholder}
                             />
                             <datalist id={`config-${platform}-city-options`}>
                               {platformCityOptions.map(city => (
@@ -810,7 +839,9 @@ export default function SettingsPage() {
                               ))}
                             </datalist>
                             <p className="mt-1 text-xs text-muted">
-                              {PLATFORM_SHORT_LABELS[platform]}仅使用已验证城市编码；内置 {platformCityOptions.length} 个城市。
+                              {usingShixisengFallback
+                                ? `实习僧专属城市目录暂未返回，已自动回退使用通用城市列表（${platformCityOptions.length} 个城市）。`
+                                : `${PLATFORM_SHORT_LABELS[platform]}仅使用已验证城市编码；内置 ${platformCityOptions.length} 个城市。`}
                             </p>
                           </>
                         )}
@@ -849,7 +880,9 @@ export default function SettingsPage() {
                             onChange={event => updatePlatformSearch(platform, 'sort', event.target.value)}
                           >
                             <option value="default">默认排序</option>
-                            {platform !== '51job' && <option value="newest">最新发布</option>}
+                            {PLATFORM_META[platform].supportsNewestSort && (
+                              <option value="newest">最新发布</option>
+                            )}
                           </Select>
                         </Field>
                       </div>
@@ -995,21 +1028,22 @@ export default function SettingsPage() {
             <div className="grid gap-3 md:grid-cols-2">
               <Field label="默认平台采集顺序">
                 <Select
-                  value={
-                    Array.isArray(config.collection?.default_order)
-                      ? config.collection.default_order.join(',')
-                      : 'boss'
-                  }
+                  value={currentCollectionOrderValue}
                   onChange={event => setCollectionOrder(event.target.value)}
                 >
-                  <option value="boss">BOSS 直聘</option>
-                  <option value="zhilian">智联招聘</option>
-                  <option value="boss,zhilian">BOSS → 智联</option>
-                  <option value="zhilian,boss">智联 → BOSS</option>
-                  <option value="51job">前程无忧</option>
-                  <option value="liepin">猎聘</option>
-                  <option value="boss,zhilian,51job">BOSS → 智联 → 51job</option>
-                  <option value="boss,zhilian,51job,liepin">BOSS → 智联 → 51job → 猎聘</option>
+                  {presetCollectionOrders.map(option => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                  {hasCustomCollectionOrder && (
+                    <option value={currentCollectionOrderValue}>
+                      {currentCollectionOrderValue
+                        .split(',')
+                        .map(id => PLATFORM_SHORT_LABELS[id] || id)
+                        .join(' → ')}
+                    </option>
+                  )}
                 </Select>
               </Field>
               <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-2 text-xs font-semibold text-foreground">
@@ -1140,6 +1174,11 @@ export default function SettingsPage() {
               >
                 {modelList.message || '按当前 Base URL 与 API Key 拉取可用模型，无需先保存配置。'}
               </p>
+              {modelList.error && (
+                <p className="mt-1 text-xs text-muted">
+                  仍可在上方输入框手动填写自定义模型 ID，不阻塞保存配置。
+                </p>
+              )}
             </Field>
 
             <div className="grid gap-4 md:grid-cols-2">
@@ -1185,6 +1224,23 @@ export default function SettingsPage() {
                   ))}
                 </Select>
               </Field>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-md bg-surface px-3.5 py-3">
+              <div>
+                <label className="text-xs font-semibold text-foreground">使用系统代理和证书环境变量</label>
+                <p className="mt-0.5 text-xs text-muted">
+                  默认关闭；开启后将读取 HTTP(S)_PROXY、SSL_CERT_FILE 等系统环境变量，用于拉取模型列表与 AI 请求。
+                </p>
+              </div>
+              <Switch
+                aria-label="使用系统代理和证书环境变量"
+                checked={Boolean(config.ai?.trust_env)}
+                onChange={v => {
+                  updateConfig('ai.trust_env', v)
+                  setAiTest({ testing: false })
+                }}
+              />
             </div>
 
             <div className="flex items-center justify-between rounded-md bg-surface px-3.5 py-3">

@@ -171,7 +171,7 @@ def test_workbench_runner_releases_deadline_and_browser_ownership(monkeypatch, w
     assert released.is_set() and canceled == [True, True]
 
 
-@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin"])
+@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin", "shixiseng"])
 def test_readonly_platform_cannot_auto_deliver_but_can_record_a_manual_send(web, platform):
     with closing(get_db(web.db_path)) as db:
         insert_job(db, job("fixture", source_platform=platform))
@@ -186,7 +186,7 @@ def test_readonly_platform_cannot_auto_deliver_but_can_record_a_manual_send(web,
 
 
 @pytest.mark.contract_pending
-@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin"])
+@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin", "shixiseng"])
 def test_readonly_platform_reply_route_rejects_unsupported_action(web, platform):
     with closing(get_db(web.db_path)) as db:
         insert_job(db, job("fixture", source_platform=platform))
@@ -197,7 +197,7 @@ def test_readonly_platform_reply_route_rejects_unsupported_action(web, platform)
     assert response.json()["error"]
 
 
-@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin"])
+@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin", "shixiseng"])
 def test_readonly_platform_chat_route_does_not_open_a_browser(web, platform, monkeypatch):
     def no_browser(*args, **kwargs):
         pytest.fail("collection-only job must not open a chat tab")

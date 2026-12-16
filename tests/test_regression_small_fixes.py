@@ -77,7 +77,8 @@ class VersionMetadataTests(unittest.TestCase):
         lock = json.loads((frontend / "package-lock.json").read_text(encoding="utf-8"))
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
-        self.assertIn(f'version = "{version}"', pyproject)
+        project = pyproject.split("[project]\n", 1)[1].split("\n[", 1)[0]
+        self.assertIn(f'version = "{version}"', project.splitlines())
         self.assertEqual(careerflow.__version__, version)
         self.assertEqual(json.loads(health())["version"], version)
         self.assertEqual(package["version"], version)
@@ -85,7 +86,7 @@ class VersionMetadataTests(unittest.TestCase):
         self.assertEqual(lock["packages"][""]["version"], version)
         self.assertIn("CareerFlow", sidebar_source)
         self.assertIn("health?.version", header_source)
-        self.assertIn(f"# CareerFlow v{version}", readme)
+        self.assertEqual(readme.splitlines()[0], "# CareerFlow")
         self.assertNotIn("v1.1.0", sidebar_source)
 
 
@@ -485,7 +486,12 @@ class DashboardPageTests(unittest.TestCase):
         self.assertIn("filteredTodayJobs", self.source)
         self.assertIn("setSelected(filteredTodayJobs.map(job => job.id))", self.source)
         self.assertIn("visibleJobIds.has(id)", self.source)
-        self.assertIn("没有符合当前筛选条件的待确认岗位", self.source)
+        results = self.source.index("{filteredTodayJobs.length ?")
+        empty_start = self.source.index(") : todayJobs.length ?", results)
+        empty_state = self.source[empty_start:self.source.index(") : (", empty_start)]
+        self.assertIn("筛选条件下没有岗位，放宽条件试试。", empty_state)
+        self.assertIn("重置筛选", empty_state)
+        self.assertIn("onClick={() => setTodayFilters({ ...EMPTY_JOB_FILTERS })}", empty_state)
 
     def test_workbench_stats_distinguish_today_total_and_current_pending(self):
         self.assertIn("type StatsScope = 'today' | 'total'", self.source)
@@ -584,17 +590,30 @@ class DashboardPageTests(unittest.TestCase):
             "workbench.pending_greetings.filter(job => !confirmedDeliveryIds.has(job.id))",
             self.source,
         )
-        self.assertIn("rejectSelectedJobs(pendingGreetingJobs.map(job => job.id))", self.source)
-        pending_section = self.source[self.source.index("待发送招呼语审阅"):]
+        start = self.source.index("{pendingGreetingJobs.length > 0 &&")
+        pending_section = self.source[start:self.source.index("</section>", start)]
+        self.assertIn("招呼语待审", pending_section)
+        self.assertIn("rejectSelectedJobs(pendingGreetingJobs.map(job => job.id))", pending_section)
         self.assertIn("onReject={() => void rejectSelectedJobs([job.id])}", pending_section)
 
     def test_dashboard_send_errors_do_not_fake_an_active_full_task(self):
         self.assertNotIn("blockedFullTask", self.source)
         self.assertNotIn("send-errors-blocked-full-flow", self.source)
         self.assertNotIn("全流程卡在打招呼环节", self.source)
-        self.assertIn("放弃已失效岗位", self.source)
-        self.assertIn("放弃全部", self.source)
-        self.assertIn("sendReadyGreetings(workbench.send_errors.map(job => job.id))", self.source)
+        start = self.source.index("{workbench.send_errors.length > 0 &&")
+        errors = self.source[start:self.source.index("</section>", start)]
+        self.assertIn("放弃已经失效的岗位", errors)
+        self.assertIn("放弃全部", errors)
+        self.assertIn("rejectSelectedJobs(workbench.send_errors.map(job => job.id))", errors)
+        self.assertIn("rejectSelectedJobs([job.id])", errors)
+        self.assertRegex(
+            self.source,
+            r"const retryableSendErrors = workbench\.send_errors\.filter\(job =>\s*"
+            r"platformSupportsAutoDeliver\(job\.source_platform\),?\s*\)",
+        )
+        self.assertIn("sendReadyGreetings(retryableSendErrors.map(job => job.id))", errors)
+        self.assertNotIn("sendReadyGreetings(workbench.send_errors.map(job => job.id))", errors)
+        self.assertNotIn("confirmDeliver(", errors)
         self.assertNotIn("confirmDeliver(workbench.send_errors.map(job => job.id))", self.source)
 
     def test_monitor_pending_replies_can_be_dismissed(self):
@@ -614,7 +633,11 @@ class DashboardPageTests(unittest.TestCase):
         self.assertIn('data-sender="hr"', self.outreach_source)
         self.assertIn('data-sender="system"', self.outreach_source)
         self.assertIn("data-sender={sender}", self.outreach_source)
-        self.assertIn("AI 建议回复（可编辑后人工确认）", self.outreach_source)
+        self.assertIn("建议回复（改好后由你确认发送）", self.outreach_source)
+        self.assertIn("value={draftFor(item)}", self.outreach_source)
+        self.assertIn("[item.id]: event.target.value", self.outreach_source)
+        self.assertIn("onClick={() => handleSendReply(item)}", self.outreach_source)
+        self.assertIn("确认回复", self.outreach_source)
 
     def test_monitor_replied_tab_keeps_each_outbound_round(self):
         self.assertIn("key: 'replied'", self.outreach_source)
