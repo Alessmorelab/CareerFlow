@@ -11,6 +11,7 @@ from careerflow import browser
 from careerflow.cities import get_city_map
 from careerflow.collection.base import CollectionError
 from careerflow.collection.models import JobCandidate, PlatformCollectionResult
+from careerflow.collection.text import clean_job_description
 from careerflow.platform_safety import PlatformAccessGuard, PlatformSafetyStop
 
 HOST = "www.shixiseng.com"
@@ -89,8 +90,21 @@ const heading = Array.from(document.querySelectorAll('h1, h2')).find(e=>visible(
 const titleParts = document.title.split(/实习招聘-|招聘-|-实习僧$/);
 const headingText = text(heading);
 const properTitle = headingText && !/[\uE000-\uF8FF]/.test(headingText) ? headingText : (titleParts.length>=3 ? titleParts[0].trim() : '');
+// The company card can contain a slogan and benefit tags before industry, ownership and size.
+const companyStart = sectionIndex('公司简介');
+const companyEnd = sections.findIndex((match,i)=>i>companyStart && match);
+const info = companyStart < 0 ? [] : bodyLines.slice(
+  companyStart + (sections[companyStart][2] ? 1 : 2), companyEnd < 0 ? undefined : companyEnd
+);
+const labeled = label => info.find(line=>label.test(line))?.replace(label, '').trim() || '';
+const size = info.find(line=>/^\d+(?:\s*[-‐‑‒–—−－~～至]\s*\d+)?\s*人(?:以上|以下)?$/.test(line));
+const ownership = /^(?:民营企业|私营企业|国有企业|国企|外资企业|外商独资|合资企业|中外合资|上市公司|事业单位|政府机关|非营利组织|其他)$/;
+const ownershipIndex = info.findIndex(line=>ownership.test(line));
+const industry = ownershipIndex > 0 ? info[ownershipIndex-1] : '';
 return {
   url:location.href, title:properTitle, company:sectionValue('公司简介'), header,
+  company_industry: labeled(/^(?:公司|所属)?行业\s*[:：]\s*/) || industry,
+  company_size: labeled(/^(?:公司|人员)?规模\s*[:：]\s*/) || size || '',
   facts: [...new Set([...header, ...nearby])].filter(line => /[/／]\s*(?:天|日|周|小时|时)|实习.*个月|薪资面议/.test(line)
       || /^(?:学历(?:要求)?\s*[:：]\s*)?(?:大专|本科|硕士|博士|不限)$/.test(line)).join(' '),
   address: sectionValue('工作地点'), jd,
@@ -194,11 +208,24 @@ def build_candidate(raw, cities, keyword, *, fallback_title=""):
     title, company, jd, facts, address = (
         str(raw.get(k) or "").strip() for k in ("title", "company", "jd", "facts", "address")
     )
+
     def visible_name(value):
         return value if len(value) <= 200 and not any("\ue000" <= char <= "\uf8ff" for char in value) else ""
 
+    def company_field(key):
+        value = raw.get(key)
+        if not isinstance(value, str) or len(value.strip().splitlines()) != 1:
+            return ""
+        return visible_name(clean_job_description(value))
+
     title = visible_name(title) or visible_name(fallback_title) or "职位名称待核对"
     company = visible_name(company) or "公司未知"
+    industry = company_field("company_industry")
+    size = company_field("company_size")
+    if not re.fullmatch(rf"\d+(?:{RANGE_SEPARATOR}\d+)?\s*人(?:以上|以下)?", size):
+        size = ""
+    if industry in {"暂无", "未知", "不限", "公司简介", "所属行业", "公司行业"} or not re.search(r"[a-zA-Z\u3400-\u9fff]", industry):
+        industry = ""
     header = raw.get("header")
     header = [line for line in header if isinstance(line, str)] if isinstance(header, list) else []
     city = _detail_city(address, facts, cities, header)
@@ -220,6 +247,8 @@ def build_candidate(raw, cities, keyword, *, fallback_title=""):
         url=identity[1],
         title=title,
         company=company,
+        company_industry=industry,
+        company_size=size,
         jd=jd,
         city=city,
         source_keyword=keyword,
