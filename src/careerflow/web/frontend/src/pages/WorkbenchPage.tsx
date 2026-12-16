@@ -42,14 +42,17 @@ import {
 } from '@/lib/jobFilters'
 import { getStatusLabel } from '@/lib/status'
 import {
+  SUPPORTED_PLATFORMS,
   getPlatformBadgeClassName,
   getPlatformLabel,
   getPlatformShortLabel,
   isReadonlyPlatform,
+  isSupportedPlatform,
   platformSupportsAutoDeliver,
   platformSupportsAutoResume,
   platformSupportsManualSent,
   safePlatformUrl,
+  type PlatformId,
 } from '@/lib/platforms'
 import { cn } from '@/lib/utils'
 import { confirmAction, toast } from '@/store/useAppStore'
@@ -100,6 +103,25 @@ function scoreTone(score: number) {
 
 function jobMeta(job: Job) {
   return [job.salary, job.city, job.hr_active || '活跃度未知', getStatusLabel(job.status)].filter(Boolean)
+}
+
+function resolveConfiguredPlatforms(config: Record<string, any> | null | undefined): PlatformId[] {
+  if (!config || typeof config !== 'object') return ['boss']
+  const configuredPlatforms =
+    config.platforms && typeof config.platforms === 'object' ? config.platforms : {}
+  const enabledPlatforms = SUPPORTED_PLATFORMS.filter(platform => {
+    const entry = configuredPlatforms[platform]
+    if (entry && typeof entry === 'object' && typeof entry.enabled === 'boolean') {
+      return entry.enabled
+    }
+    return platform === 'boss'
+  })
+  const rawOrder: PlatformId[] = Array.isArray(config.collection?.default_order)
+    ? config.collection.default_order.filter(isSupportedPlatform)
+    : ['boss']
+  const filteredOrder = rawOrder.filter((platform: PlatformId) => enabledPlatforms.includes(platform))
+  if (filteredOrder.length > 0) return filteredOrder
+  return enabledPlatforms.length > 0 ? enabledPlatforms : ['boss']
 }
 
 async function parsePreflightResponse(res: Response) {
@@ -187,6 +209,7 @@ export default function WorkbenchPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [preflightChecks, setPreflightChecks] = useState<PreflightCheck[]>([])
   const [preflightMode, setPreflightMode] = useState<WorkbenchMode>('full')
+  const [preflightNotice, setPreflightNotice] = useState('')
   const [selectedJob, setSelectedJob] = useState<Job | null>(null)
   const [modePending, setModePending] = useState<WorkbenchMode | null>(null)
   const [sendingGreetingIds, setSendingGreetingIds] = useState<Set<string>>(new Set())
@@ -358,6 +381,7 @@ export default function WorkbenchPage() {
       }
       const target = MODES.find(item => item.mode === mode)
       setModePending(mode)
+      setPreflightNotice('')
       if (!(await runPreflight(mode))) {
         toast.warning('启动前预检未通过', '请根据预检提示修复后重试。')
         return
@@ -388,8 +412,31 @@ export default function WorkbenchPage() {
     if (modePending || preflightRunning) return
     setPreflightRunning(true)
     try {
-      const ok = await runPreflight('full')
-      if (ok) toast.success('全流程预检通过', '环境就绪，可以启动任务。')
+      let targetMode: WorkbenchMode = 'full'
+      let notice = ''
+      try {
+        const configRes = await fetch('/api/config', { cache: 'no-store' })
+        if (configRes.ok) {
+          const config = await configRes.json()
+          const configuredPlatforms = resolveConfiguredPlatforms(config)
+          const hasDeliverable = configuredPlatforms.some(platform => platformSupportsAutoDeliver(platform))
+          if (!hasDeliverable) {
+            targetMode = 'collect'
+            notice = '当前仅启用了只读采集平台，已自动按「单独采集」模式检查运行环境（全流程仅支持 BOSS 直聘）。'
+          }
+        }
+      } catch {
+        // Fall back to full mode when config cannot be read.
+      }
+      setPreflightNotice(notice)
+      const ok = await runPreflight(targetMode)
+      if (ok) {
+        if (targetMode === 'collect') {
+          toast.success('单独采集预检通过', '当前已按「单独采集」模式检查运行环境，全流程仅支持 BOSS 直聘。')
+        } else {
+          toast.success('全流程预检通过', '环境就绪，可以启动任务。')
+        }
+      }
     } catch {
       toast.error('预检失败', '请确认 CareerFlow 本地服务仍在运行。')
     } finally {
@@ -400,6 +447,7 @@ export default function WorkbenchPage() {
   const startCollection = async (options: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> => {
     const mode = collectDialogMode
     setModePending(mode)
+    setPreflightNotice('')
     try {
       if (!(await runPreflight(mode, options))) {
         return { ok: false, error: '启动前预检未通过：请关闭弹窗后按预检提示修复再试。' }
@@ -675,13 +723,18 @@ export default function WorkbenchPage() {
               </Button>
             </div>
           </div>
-          {preflightChecks.some(check => check.status !== 'pass') && (
+          {preflightChecks.some(check => check.status !== 'pass') ? (
             <PreflightPanel
               checks={preflightChecks}
               checking={preflightRunning || Boolean(modePending)}
               onRetry={() => void retryPreflight()}
+              notice={preflightNotice}
             />
-          )}
+          ) : preflightNotice ? (
+            <p role="status" className="mt-3 rounded-xl border border-card-border bg-surface px-3 py-2 text-xs leading-5 text-muted">
+              {preflightNotice}
+            </p>
+          ) : null}
         </section>
       )}
 
@@ -774,12 +827,19 @@ export default function WorkbenchPage() {
           })}
         </div>
 
-        {!showGettingStarted && preflightChecks.some(check => check.status !== 'pass') && (
-          <PreflightPanel
-            checks={preflightChecks}
-            checking={Boolean(modePending) || preflightRunning}
-            onRetry={() => void retryPreflight()}
-          />
+        {!showGettingStarted && (
+          preflightChecks.some(check => check.status !== 'pass') ? (
+            <PreflightPanel
+              checks={preflightChecks}
+              checking={Boolean(modePending) || preflightRunning}
+              onRetry={() => void retryPreflight()}
+              notice={preflightNotice}
+            />
+          ) : preflightNotice ? (
+            <p role="status" className="mt-3 rounded-xl border border-card-border bg-surface px-3 py-2 text-xs leading-5 text-muted">
+              {preflightNotice}
+            </p>
+          ) : null
         )}
 
         {error && (

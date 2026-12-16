@@ -131,7 +131,36 @@ def platform_tabs(targets):
     return [row for row in targets if isinstance(row, Mapping) and target_id(row) and site_url(row.get("url"))]
 
 
+NATIONWIDE_ALIASES = {"不限", "不限（全国）", "不限(全国)", "全国"}
+
+
+def normalize_search_cities(values) -> list[str]:
+    """The internship site accepts names, including 全国, without BOSS codes."""
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+        raise ValueError("实习僧城市必须是城市名称列表")
+    catalog = get_city_map()
+    names: list[str] = []
+    for item in values:
+        for part in re.split(r"[,，、\n]", item):
+            name = part.strip()
+            if not name:
+                continue
+            if name in NATIONWIDE_ALIASES:
+                name = "全国"
+            elif name not in catalog and name.removesuffix("市") in catalog:
+                name = name.removesuffix("市")
+            if name not in names:
+                names.append(name)
+    if "全国" in names and len(names) > 1:
+        raise ValueError("实习僧城市不限（全国）不能与具体城市同时选择，请重新选择。")
+    return names
+
+
 def search_url(city: str, keyword: str) -> str:
+    cleaned = str(city or "").strip()
+    city = "全国" if not cleaned or cleaned in NATIONWIDE_ALIASES else cleaned
     return f"https://{HOST}{SEARCH_PATH}?" + urlencode({"keyword": keyword, "city": city, "type": "intern"})
 
 
@@ -229,7 +258,8 @@ def build_candidate(raw, cities, keyword, *, fallback_title=""):
     header = raw.get("header")
     header = [line for line in header if isinstance(line, str)] if isinstance(header, list) else []
     city = _detail_city(address, facts, cities, header)
-    if city and "全国" not in cities and city not in cities:
+    normalized_cities = ["全国" if str(c or "").strip() in NATIONWIDE_ALIASES else str(c or "").strip() for c in cities]
+    if city and "全国" not in normalized_cities and city not in normalized_cities:
         return None
     pay = re.search(
         rf"(?<![\d.])\d+(?:\.\d+)?(?:{RANGE_SEPARATOR}\d+(?:\.\d+)?)?\s*(?:元\s*)?[/／]\s*(?:天|日|周|小时|时)", facts,

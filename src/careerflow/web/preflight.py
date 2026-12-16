@@ -100,7 +100,11 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 					"全流程平台能力",
 					"pass" if can_deliver else "error",
 					"已选择的平台均接入全流程" if can_deliver else "所选平台包含仅支持单独采集的平台",
-					f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台可进入全流程。",
+					(
+						f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台可进入全流程。"
+						if can_deliver
+						else f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台（BOSS 直聘）可进入全流程，只读平台请使用岗位采集。"
+					),
 				)
 			)
 	return checks
@@ -355,8 +359,8 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 				"chrome_connection",
 				"Chrome 远程调试",
 				"error",
-				"没有连接到开启远程调试的 Google Chrome",
-				"请打开 Google Chrome，访问 chrome://inspect/#remote-debugging，并开启 Allow remote debugging，然后重新检测。",
+				"浏览器运行组件已运行，但未连接到开启远程调试的 Chrome",
+				"浏览器运行组件已运行，但未连接到开启远程调试的 Chrome（请打开调试版 Chrome，访问 chrome://inspect/#remote-debugging 并开启 Allow remote debugging，登录对应平台后重新检查）。",
 				"browser",
 			)
 		)

@@ -85,8 +85,8 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     supportsManualSent: true,
     rootDomain: 'shixiseng.com',
     badgeClassName: 'bg-info-soft text-info',
-    supportsNewestSort: true,
-    cityPlaceholder: '如：北京',
+    supportsNewestSort: false,
+    cityPlaceholder: '如：杭州、上海',
   },
 }
 

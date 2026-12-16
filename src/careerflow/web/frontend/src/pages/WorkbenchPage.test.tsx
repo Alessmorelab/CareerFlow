@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import WorkbenchPage from './WorkbenchPage'
@@ -254,5 +254,107 @@ describe('WorkbenchPage', () => {
         ),
       ).toBe(true)
     })
+  })
+
+  it('dynamically uses mode=collect with a gentle notice when only readonly platforms are enabled', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/config') {
+        return jsonResponse({
+          platforms: {
+            boss: { enabled: false },
+            shixiseng: { enabled: true, search: { keywords: ['前端实习'], cities: ['全国'] } },
+          },
+          collection: { default_order: ['shixiseng'] },
+        })
+      }
+      if (url === '/api/workbench/preflight?mode=collect') {
+        return jsonResponse({
+          ok: true,
+          checks: [{ id: 'browser_runtime', title: '浏览器运行组件', status: 'pass', message: '正常', detail: '' }],
+        })
+      }
+      if (url === '/api/workbench') {
+        return jsonResponse({
+          funnel: {},
+          funnel_today: {},
+          pending_confirmation: [],
+          pending_greetings: [],
+          send_errors: [],
+          needs_resume: [],
+          send_quota: { daily_limit: 30, sent: 0, remaining: 30, exhausted: false },
+          active_task: null,
+          task: null,
+          last_task: null,
+        })
+      }
+      if (url.startsWith('/api/activity') || url.startsWith('/api/top-companies') || url.startsWith('/api/collection/sessions')) {
+        return jsonResponse([])
+      }
+      if (url.startsWith('/api/history')) {
+        return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 })
+      }
+      return jsonResponse({ ok: true })
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    renderWorkbench()
+
+    const intro = await screen.findByRole('region', { name: '快速上手' })
+    fireEvent.click(within(intro).getByRole('button', { name: '检查运行环境' }))
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain('/api/workbench/preflight?mode=collect'),
+    )
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain('/api/workbench/preflight?mode=full')
+    expect(await within(intro).findByText(/已自动按「单独采集」模式检查运行环境/)).toBeTruthy()
+  })
+
+  it('uses mode=full for standalone preflight when a deliverable platform like boss is enabled', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/config') {
+        return jsonResponse({
+          platforms: {
+            boss: { enabled: true, search: { keywords: ['前端'], cities: ['北京'] } },
+          },
+          collection: { default_order: ['boss'] },
+        })
+      }
+      if (url === '/api/workbench/preflight?mode=full') {
+        return jsonResponse({ ok: true, checks: [] })
+      }
+      if (url === '/api/workbench') {
+        return jsonResponse({
+          funnel: {},
+          funnel_today: {},
+          pending_confirmation: [],
+          pending_greetings: [],
+          send_errors: [],
+          needs_resume: [],
+          send_quota: { daily_limit: 30, sent: 0, remaining: 30, exhausted: false },
+          active_task: null,
+          task: null,
+          last_task: null,
+        })
+      }
+      if (url.startsWith('/api/activity') || url.startsWith('/api/top-companies') || url.startsWith('/api/collection/sessions')) {
+        return jsonResponse([])
+      }
+      if (url.startsWith('/api/history')) {
+        return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 })
+      }
+      return jsonResponse({ ok: true })
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    renderWorkbench()
+
+    const intro = await screen.findByRole('region', { name: '快速上手' })
+    fireEvent.click(within(intro).getByRole('button', { name: '检查运行环境' }))
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain('/api/workbench/preflight?mode=full'),
+    )
   })
 })

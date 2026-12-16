@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsPage from './SettingsPage'
@@ -302,15 +302,54 @@ describe('SettingsPage', () => {
     // Fallback hint to general cities is shown gracefully
     expect(await screen.findByText(/实习僧专属城市目录暂未返回，已自动回退使用通用城市列表（2 个城市）/)).toBeTruthy()
 
-    // Edit shixiseng city and save config
-    const shixisengCityInput = screen.getByPlaceholderText('如：北京')
-    fireEvent.change(shixisengCityInput, { target: { value: '北京, 上海' } })
+    // Use multi-select & mutually exclusive nationwide button for shixiseng
+    const shixisengGroup = screen.getByRole('group', { name: '实习僧搜索城市' })
+    fireEvent.click(within(shixisengGroup).getByRole('button', { name: '不限（全国）' }))
+    expect(within(shixisengGroup).getByLabelText('移除全国')).toBeTruthy()
+    fireEvent.click(within(shixisengGroup).getByLabelText('北京'))
+    expect(within(shixisengGroup).queryByLabelText('移除全国')).toBeNull()
+    fireEvent.change(within(shixisengGroup).getByLabelText('搜索实习僧城市'), { target: { value: '上海' } })
+    fireEvent.click(within(shixisengGroup).getByLabelText('上海'))
+    fireEvent.click(within(shixisengGroup).getByLabelText('移除上海'))
+    fireEvent.click(within(shixisengGroup).getByLabelText('上海'))
     fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
 
     await waitFor(() => {
       expect(savedConfig.platforms?.shixiseng?.enabled).toBe(true)
       expect(savedConfig.platforms?.shixiseng?.search?.cities).toEqual(['北京', '上海'])
+      expect(savedConfig.platforms?.shixiseng?.search?.city_codes).toEqual({})
       expect(savedConfig.collection?.default_order).toContain('shixiseng')
+    })
+
+    // Reload and verify roundtrip + switching to nationwide
+    cleanup()
+    renderSettings('/settings?tab=platforms')
+    const reloadedGroup = await screen.findByRole('group', { name: '实习僧搜索城市' })
+    expect(within(reloadedGroup).getByLabelText('移除上海')).toBeTruthy()
+    expect(within(reloadedGroup).getByLabelText('移除北京')).toBeTruthy()
+    fireEvent.click(within(reloadedGroup).getByRole('button', { name: '不限（全国）' }))
+    expect(within(reloadedGroup).queryByLabelText('移除北京')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(savedConfig.platforms?.shixiseng?.search?.cities).toEqual(['全国']))
+
+    // BOSS CityMultiSelect also supports mutually exclusive nationwide toggle with 100010000
+    const bossNationwideBtn = screen.getAllByRole('button', { name: '不限（全国）' })[0]
+    fireEvent.click(bossNationwideBtn)
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => {
+      expect(savedConfig.platforms?.boss?.search?.cities).toEqual(['全国'])
+      expect(savedConfig.platforms?.boss?.search?.city_codes?.['全国']).toBe('100010000')
+    })
+
+    // Non-BOSS platforms (e.g., zhilian) also use multi-select without native <datalist>
+    fireEvent.click(screen.getByRole('checkbox', { name: /智联招聘/ }))
+    const zhilianGroup = await screen.findByRole('group', { name: '智联搜索城市' })
+    expect(document.querySelector('datalist')).toBeNull()
+    fireEvent.click(within(zhilianGroup).getByLabelText('北京'))
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => {
+      expect(savedConfig.platforms?.zhilian?.search?.cities).toEqual(['北京'])
+      expect(savedConfig.platforms?.zhilian?.search?.city_codes?.['北京']).toBe('530')
     })
   })
 })

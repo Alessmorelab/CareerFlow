@@ -230,6 +230,32 @@ def is_careerflow_runtime(config: dict[str, Any] | None = None) -> bool:
     return bool(health and health.get("runtime") == "careerflow")
 
 
+def is_runtime_owned(config: dict[str, Any] | None = None) -> bool:
+    """Return True when this process manages a live runtime on the configured port."""
+    browser = get_browser_config(config)
+    port = int(browser.get("proxy_port", 3456))
+    process = _runtime_processes.get(port)
+    return process is not None and process.poll() is None and port in _runtime_tokens
+
+
+def is_runtime_healthy(
+    config: dict[str, Any] | None = None,
+    health: dict[str, Any] | None = None,
+) -> bool:
+    """Return True only when our managed or authenticated CareerFlow Runtime answers /health."""
+    owned = is_runtime_owned(config)
+    configured_token = bool(os.environ.get("CAREERFLOW_RUNTIME_TOKEN"))
+    if not (owned or configured_token):
+        return False
+    probe = health if health is not None else runtime_health(config)
+    if not (isinstance(probe, dict) and probe.get("runtime") == "careerflow"):
+        return False
+    # External CAREERFLOW_RUNTIME_TOKEN must be proven by cdp-proxy.mjs returning
+    # the authenticated `connected` field, so a foreign CareerFlow instance with
+    # a different token is never mistaken for ours.
+    return owned or "connected" in probe
+
+
 def runtime_targets(config: dict[str, Any] | None = None) -> list[dict[str, Any]] | None:
     """Return runtime page targets when Chrome and CareerFlow Runtime are ready."""
     if not runtime_headers(config) or not is_careerflow_runtime(config):
@@ -333,9 +359,19 @@ def ensure_runtime(config: dict[str, Any] | None = None, wait_seconds: float = 1
     # Swap ports when the configured one serves a foreign runtime, or when
     # nothing responds and the port cannot be bound at all (e.g. Windows
     # reserved port ranges that shift after every reboot).
-    existing_process = _runtime_processes.get(port)
-    owned = existing_process is not None and existing_process.poll() is None
-    use_configured = bool(os.environ.get("CAREERFLOW_RUNTIME_TOKEN")) and health and health.get("runtime") == "careerflow"
+    owned = is_runtime_owned(browser)
+    use_configured = (
+        bool(os.environ.get("CAREERFLOW_RUNTIME_TOKEN"))
+        and isinstance(health, dict)
+        and health.get("runtime") == "careerflow"
+        and "connected" in health
+    )
+    if (owned or use_configured) and isinstance(health, dict) and health.get("runtime") == "careerflow":
+        # Our runtime HTTP server is already up and healthy, and the top-level
+        # runtime_targets(browser) probe already confirmed Chrome is not connected.
+        # Do not stall wait_seconds waiting for an unopened Chrome instance.
+        set_browser_config(browser)
+        return False
     needs_fallback = not (owned or use_configured) and (
         health is not None or not _is_port_available("127.0.0.1", port)
     )
@@ -347,15 +383,25 @@ def ensure_runtime(config: dict[str, Any] | None = None, wait_seconds: float = 1
 
     start_runtime(browser, str(node.get("executable") or "node"))
     deadline = time.time() + wait_seconds
+    active_port = int(browser.get("proxy_port", 3456))
     # Probe at least once even when a short startup window has just expired.
     # Selected from #227; no change to runtime identity or port validation.
     while True:
+        current_health = runtime_health(browser)
         if runtime_targets(browser) is not None:
             set_browser_config(browser)
             return True
+        if is_runtime_healthy(browser, current_health):
+            # Runtime HTTP server is up and authenticated, and /targets just
+            # probed Chrome without finding an active remote debugging session.
+            set_browser_config(browser)
+            return False
+        process = _runtime_processes.get(active_port)
+        if process is not None and process.poll() is not None:
+            break
         if time.time() >= deadline:
             break
-        time.sleep(0.5)
+        time.sleep(0.25)
     return False
 
 
@@ -366,6 +412,8 @@ __all__ = [
     "get_runtime_script_path",
     "get_runtime_url",
     "is_careerflow_runtime",
+    "is_runtime_healthy",
+    "is_runtime_owned",
     "runtime_health",
     "runtime_targets",
     "set_browser_config",

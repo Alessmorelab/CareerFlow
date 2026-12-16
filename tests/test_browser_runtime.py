@@ -261,6 +261,85 @@ class BrowserRuntimeManagerTests(unittest.TestCase):
         self.assertEqual(env["CAREERFLOW_ENABLE_PORT_GUARD"], "false")
         self.assertEqual(len(env["CAREERFLOW_RUNTIME_TOKEN"]), 64)
 
+    @patch("careerflow.browser.runtime.time.sleep")
+    @patch("careerflow.browser.runtime._is_port_available", return_value=True)
+    @patch("careerflow.browser.runtime.runtime_health")
+    @patch("careerflow.browser.runtime.runtime_targets", return_value=None)
+    @patch("careerflow.browser.runtime.subprocess.Popen")
+    @patch("careerflow.browser.runtime.check_node_available", return_value={"available": True, "executable": "node"})
+    def test_ensure_runtime_fast_exits_when_owned_runtime_healthy_but_chrome_disconnected(
+        self, check_node, popen, runtime_targets, runtime_health, available, sleep
+    ):
+        from careerflow.browser.runtime import ensure_runtime, is_runtime_healthy
+
+        proc = Mock()
+        proc.poll.return_value = None
+        popen.return_value = proc
+        # First call (pre-start) returns None; after start_runtime, /health reports
+        # CareerFlow runtime is up with connected=False (Chrome 9222 not open).
+        runtime_health.side_effect = [
+            None,
+            {"status": "ok", "runtime": "careerflow", "connected": False},
+        ]
+
+        config = {"browser": {"runtime": "builtin", "auto_start_proxy": True, "proxy_port": 3456}}
+        result = ensure_runtime(config, wait_seconds=15.0)
+
+        self.assertFalse(result)
+        popen.assert_called_once()
+        # Must not stall for 15 seconds when runtime is already healthy and Chrome is closed.
+        sleep.assert_not_called()
+        self.assertTrue(is_runtime_healthy(config, {"status": "ok", "runtime": "careerflow", "connected": False}))
+
+    @patch("careerflow.browser.runtime.time.sleep")
+    @patch("careerflow.browser.runtime.start_runtime")
+    @patch("careerflow.browser.runtime.runtime_health")
+    @patch("careerflow.browser.runtime.runtime_targets", return_value=None)
+    @patch("careerflow.browser.runtime.check_node_available", return_value={"available": True, "executable": "node"})
+    def test_ensure_runtime_returns_immediately_when_owned_runtime_already_running_without_chrome(
+        self, check_node, runtime_targets, runtime_health, start_runtime, sleep
+    ):
+        from careerflow.browser import runtime as runtime_mod
+
+        proc = Mock()
+        proc.poll.return_value = None
+        runtime_mod._runtime_processes[3456] = proc
+        runtime_mod._runtime_tokens[3456] = "owned-token"
+        runtime_health.return_value = {"status": "ok", "runtime": "careerflow", "connected": False}
+
+        result = runtime_mod.ensure_runtime({"browser": {"proxy_port": 3456}}, wait_seconds=15.0)
+
+        self.assertFalse(result)
+        start_runtime.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_is_runtime_healthy_enforces_ownership_and_token_authentication(self):
+        from careerflow.browser import runtime as runtime_mod
+
+        config = {"browser": {"proxy_port": 3456}}
+        with patch.dict(os.environ, {}, clear=True):
+            # Foreign CareerFlow runtime on port 3456 with no owned process and no token
+            self.assertFalse(runtime_mod.is_runtime_healthy(config, {"status": "ok", "runtime": "careerflow"}))
+            # Non-CareerFlow service even if a process were tracked
+            proc = Mock()
+            proc.poll.return_value = None
+            runtime_mod._runtime_processes[3456] = proc
+            runtime_mod._runtime_tokens[3456] = "owned-token"
+            self.assertFalse(runtime_mod.is_runtime_healthy(config, {"status": "ok", "runtime": "other"}))
+            self.assertTrue(
+                runtime_mod.is_runtime_healthy(config, {"status": "ok", "runtime": "careerflow", "connected": False})
+            )
+
+        runtime_mod._runtime_processes.clear()
+        runtime_mod._runtime_tokens.clear()
+        with patch.dict(os.environ, {"CAREERFLOW_RUNTIME_TOKEN": "external-token"}, clear=True):
+            # Unauthenticated /health (missing `connected`) must be rejected
+            self.assertFalse(runtime_mod.is_runtime_healthy(config, {"status": "ok", "runtime": "careerflow"}))
+            # Authenticated /health (includes `connected`) is accepted
+            self.assertTrue(
+                runtime_mod.is_runtime_healthy(config, {"status": "ok", "runtime": "careerflow", "connected": False})
+            )
+
 
 class BrowserRuntimeSourceTests(unittest.TestCase):
     def test_cdp_proxy_fetches_browser_websocket_url_for_fallback_ports(self):

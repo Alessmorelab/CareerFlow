@@ -577,3 +577,109 @@ def test_old_job_backfills_only_valid_company_fields_from_visible_detail(tmp_pat
         assert tuple(row) == ("互联网/游戏/软件", "2000人以上")
     finally:
         db.close()
+
+
+@pytest.mark.parametrize(("legacy", "expected"), [
+    ("上海", ["上海"]),
+    (["不限"], ["全国"]),
+    (["不限（全国）"], ["全国"]),
+    (["全国"], ["全国"]),
+    (["杭州", "上海", "杭州市"], ["杭州", "上海"]),
+    ("杭州，上海, 杭州", ["杭州", "上海"]),
+])
+def test_city_plan_roundtrip_and_browser_queries(web, legacy, expected):
+    from urllib.parse import parse_qs, urlsplit
+
+    from careerflow.collection.orchestrator import normalize_collection_options
+
+    search = {"keywords": ["Agent开发", "AI 应用", "Agent开发"], "cities": legacy,
+              "city_codes": {"上海": "101020100"}}
+    config = {"profile": {"allow_internship": True, "target_cities": ["北京"]},
+              "platforms": {"boss": {"enabled": False}, "shixiseng": {"enabled": True, "search": search}}}
+    assert web.request("/api/config", "POST", payload=config).status == 200
+    saved = web.request("/api/config").json()
+    assert saved["platforms"]["shixiseng"]["search"]["cities"] == expected
+    assert saved["platforms"]["shixiseng"]["search"]["city_codes"] == {}
+    plan = normalize_collection_options(saved)
+    assert plan["platform_order"] == ["shixiseng"]
+    params = plan["platforms"]["shixiseng"]
+    assert params["city_codes"] == {}
+
+    class MultiRuntime(FixtureRuntime):
+        def navigate(self, tab, url):
+            self.opened.append(url)
+            return True
+
+    runtime = MultiRuntime()
+    emitted = []
+    hooks = CollectorHooks(InstantEvent(), lambda c: True, lambda c: not emitted.append(c), print,
+                           lambda **_: None, last_save_receipt=lambda: {"inserted": True})
+    db = get_db(web.db_path)
+    try:
+        request = PlatformCollectionRequest("shixiseng", **params)
+        BrowserShixisengCollector({}, db, runtime=runtime).collect(request, hooks)
+    finally:
+        db.close()
+    assert [parse_qs(urlsplit(url).query) for url in runtime.opened if url != JOB] == [
+        {"keyword": [keyword], "city": [city], "type": ["intern"]}
+        for city in expected for keyword in ["Agent开发", "AI 应用"]
+    ]
+    assert runtime.opened.count(JOB) == 1
+    assert [job.city for job in emitted] == ["上海"]
+
+
+def test_shixiseng_search_url_and_build_candidate_handle_buxian():
+    from careerflow.collection.platforms.shixiseng_browser import search_url
+
+    assert "city=%E5%85%A8%E5%9B%BD" in search_url("不限", "Python")
+    assert "city=%E5%85%A8%E5%9B%BD" in search_url("不限（全国）", "Python")
+    raw = {"url": JOB, "title": "Python 实习", "company": "示例公司", "address": "杭州市西湖区"}
+    candidate = build_candidate(raw, ["不限"], "Python")
+    assert candidate is not None and candidate.city == "杭州"
+
+
+def test_shixiseng_cities_api_returns_catalog_and_clear_note(web):
+    payload = web.request("/api/cities?platform=shixiseng").json()
+    assert payload["ok"] is True
+    assert payload["source"] == "names"
+    assert payload["count"] > 100
+    assert "无需平台城市编码" in payload["note"]
+    assert all("code" not in item for item in payload["cities"])
+    assert not any(item["name"] == "全国" for item in payload["cities"])
+
+
+def test_conflicting_city_scope_rejected_on_save_and_preflight(web):
+    from careerflow.web.preflight import collect_preflight_checks
+
+    search = {"keywords": ["开发"], "cities": ["不限", "杭州"]}
+    config = {"profile": {"allow_internship": True}, "collection": {"default_order": ["shixiseng"]},
+              "platforms": {"shixiseng": {"enabled": True, "search": search}}}
+    assert web.request("/api/config", "POST", payload=config).status == 400
+    with patch("careerflow.web.preflight.check_browser_connection", return_value=[]):
+        checks = collect_preflight_checks("collect", config)
+    assert any(c["status"] == "error" and "不能与具体城市" in c["message"] for c in checks)
+
+
+def test_standalone_preflight_distinguishes_runtime_from_chrome(web):
+    config = {"profile": {"allow_internship": True}, "platforms": {
+        "boss": {"enabled": False},
+        "shixiseng": {"enabled": True, "search": {"keywords": ["开发"], "cities": ["全国"]}},
+    }}
+    assert web.request("/api/config", "POST", payload=config).status == 200
+    with patch("careerflow.browser.diagnostics.ensure_runtime", return_value=False), \
+            patch("careerflow.browser.diagnostics.check_node_available", return_value={"available": True}), \
+            patch("careerflow.browser.diagnostics.is_runtime_healthy", return_value=True), \
+            patch("careerflow.browser.diagnostics.runtime_health", return_value={"status": "ok", "runtime": "careerflow", "connected": False}), \
+            patch("careerflow.web.preflight.check_ai_connection", return_value=[]):
+        result = web.request("/api/workbench/preflight?mode=collect").json()
+        checks = {item["id"]: item for item in result["checks"]}
+        assert not result["ok"] and "full_flow_platform" not in checks
+        assert checks["browser_runtime"]["status"] == "pass"
+        assert checks["chrome_connection"]["status"] == "error"
+        assert "浏览器运行组件已运行，但未连接到开启远程调试的 Chrome" in checks["chrome_connection"]["message"]
+        assert "chrome://inspect" in checks["chrome_connection"]["detail"]
+        full = web.request("/api/workbench/preflight?mode=full").json()
+        assert any(
+            c["id"] == "full_flow_platform" and c["status"] == "error" and "只读平台请使用岗位采集" in c["detail"]
+            for c in full["checks"]
+        )

@@ -54,7 +54,7 @@
           {"key": "enabled", "label": "启用实习僧", "type": "switch", "default": false},
           {"key": "search", "label": "搜索设置", "type": "object", "fields": [
             {"key": "keywords", "label": "关键词", "type": "tags", "default": []},
-            {"key": "cities", "label": "城市", "type": "tags", "default": []},
+            {"key": "cities", "label": "城市", "type": "multi-select", "options_from": "cities", "default": [], "description": "可多选城市，或单独选择全国（不限）"},
             {"key": "sort", "label": "排序", "type": "select", "options": ["default"], "default": "default"},
             {"key": "max_pages", "label": "最大页数", "type": "number", "min": 1, "max": 10, "default": 1},
             {"key": "max_jobs", "label": "新增岗位上限", "type": "number", "min": 1, "max": 60, "default": 10}
