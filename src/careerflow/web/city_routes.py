@@ -30,6 +30,19 @@ class CityRoutes:
     @route("/api/cities")
     def api_city_snapshot(self):
         platform = request.params.get("platform", "").strip().lower()
+        if platform == "shixiseng":
+            # Only names are shared. BOSS region codes have no meaning on /interns.
+            names = get_city_map(cache_path=self.data_dir / "cities.cache.json")
+            cities = [{"name": name} for name in names if name != "全国"]
+            return self._json_response(
+                {
+                    "ok": True,
+                    "source": "names",
+                    "count": len(cities),
+                    "note": "实习僧直接使用城市名称搜索，支持同时多选多个城市或单独选择「不限（全国）」，无需平台城市编码。",
+                    "cities": cities,
+                }
+            )
         if platform == "zhilian":
             snapshot = load_zhilian_city_snapshot()
             return self._json_response(

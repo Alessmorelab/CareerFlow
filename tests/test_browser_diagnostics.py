@@ -6,6 +6,17 @@ from rich.console import Console
 
 
 class BrowserDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        # A local dashboard may already own port 3456. Never probe it or launch a proxy.
+        for name, value in (
+            ("runtime_health", None),
+            ("find_zhilian_tab", None),
+            ("is_runtime_healthy", False),
+        ):
+            mock = patch(f"careerflow.browser.diagnostics.{name}", return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
     def test_zhilian_page_script_recognizes_current_login_wall_markers(self):
         from careerflow.browser.diagnostics import ZHILIAN_PAGE_STATE_SCRIPT
 
@@ -146,6 +157,67 @@ class BrowserDiagnosticsTests(unittest.TestCase):
 
         self.assertFalse(result)
         self.assertIn("端口已被非 CareerFlow 服务占用", buffer.getvalue())
+
+    @patch("careerflow.browser.diagnostics.is_runtime_healthy", return_value=True)
+    @patch("careerflow.browser.diagnostics.runtime_health")
+    @patch("careerflow.browser.diagnostics.ensure_runtime", return_value=False)
+    @patch("careerflow.browser.diagnostics.check_node_available")
+    def test_run_browser_diagnostics_distinguishes_running_runtime_from_disconnected_chrome(
+        self, check_node, ensure_runtime, runtime_health, is_healthy
+    ):
+        from careerflow.browser.diagnostics import run_browser_diagnostics
+
+        check_node.return_value = {"available": True, "version": "v22.1.0"}
+        runtime_health.return_value = {"status": "ok", "runtime": "careerflow", "connected": False}
+
+        result = run_browser_diagnostics({"browser": {"proxy_port": 3456}})
+
+        self.assertTrue(result["runtime"])
+        self.assertFalse(result["chrome"])
+        self.assertEqual(result["errors"], ["Chrome is not connected to Browser Runtime."])
+        self.assertFalse(any("not ready" in error for error in result["errors"]))
+
+    @patch("careerflow.browser.diagnostics.is_runtime_healthy", return_value=False)
+    @patch("careerflow.browser.diagnostics.runtime_health")
+    @patch("careerflow.browser.diagnostics.ensure_runtime", return_value=False)
+    @patch("careerflow.browser.diagnostics.check_node_available")
+    def test_run_browser_diagnostics_rejects_unowned_careerflow_runtime(
+        self, check_node, ensure_runtime, runtime_health, is_healthy
+    ):
+        from careerflow.browser.diagnostics import run_browser_diagnostics
+
+        check_node.return_value = {"available": True, "version": "v22.1.0"}
+        runtime_health.return_value = {"status": "ok", "runtime": "careerflow"}
+
+        result = run_browser_diagnostics({"browser": {"proxy_port": 3456}})
+
+        self.assertFalse(result["runtime"])
+        self.assertFalse(result["chrome"])
+        self.assertIn("CareerFlow Browser Runtime is not ready.", result["errors"])
+
+    @patch("careerflow.browser.diagnostics.run_browser_diagnostics")
+    def test_print_browser_diagnostics_shows_runtime_running_but_chrome_disconnected(self, run_browser_diagnostics):
+        from careerflow.browser.diagnostics import print_browser_diagnostics
+
+        run_browser_diagnostics.return_value = {
+            "node": {"available": True, "version": "v22.1.0"},
+            "runtime": True,
+            "chrome": False,
+            "targets": [],
+            "boss_tab": None,
+            "errors": ["Chrome is not connected to Browser Runtime."],
+            "runtime_url": "http://127.0.0.1:3456",
+            "health": {"status": "ok", "runtime": "careerflow", "connected": False},
+        }
+        buffer = io.StringIO()
+        console = Console(file=buffer, force_terminal=False, color_system=None, width=120)
+
+        result = print_browser_diagnostics({}, console)
+
+        self.assertFalse(result)
+        output = buffer.getvalue()
+        self.assertIn("CareerFlow CDP Runtime 已启动", output)
+        self.assertIn("浏览器运行组件已运行，但未连接到开启远程调试的 Chrome", output)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,14 @@ import httpx
 from rich.console import Console
 
 from careerflow.browser import evaluate, find_boss_tab, find_zhilian_tab
-from careerflow.browser.runtime import check_node_available, ensure_runtime, get_runtime_url, runtime_health, runtime_targets
+from careerflow.browser.runtime import (
+    check_node_available,
+    ensure_runtime,
+    get_runtime_url,
+    is_runtime_healthy,
+    runtime_health,
+    runtime_targets,
+)
 
 
 ZHILIAN_PAGE_STATE_SCRIPT = """
@@ -60,17 +67,20 @@ def inspect_zhilian_page(target: dict[str, Any] | None) -> dict[str, str]:
 def run_browser_diagnostics(config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Collect Browser Runtime readiness state."""
     node = check_node_available()
-    runtime_ready = ensure_runtime(config)
+    targets_ready = ensure_runtime(config)
     runtime_url = get_runtime_url(config)
     health = runtime_health(config)
-    targets = runtime_targets(config) if runtime_ready else None
-    if runtime_ready:
+    # Distinguish "Browser Runtime itself is running (owned/authenticated and
+    # /health returns runtime=='careerflow')" from "Chrome CDP /targets is ready".
+    runtime_ready = targets_ready or is_runtime_healthy(config, health)
+    targets = runtime_targets(config) if targets_ready else None
+    if targets_ready:
         # `/targets` establishes the CDP connection. Refresh health afterwards
         # so browser product/version information is available to diagnostics.
         health = runtime_health(config) or health
-    boss_tab = find_boss_tab() if runtime_ready else None
-    zhilian_tab = find_zhilian_tab() if runtime_ready else None
-    zhilian_page = inspect_zhilian_page(zhilian_tab) if runtime_ready and zhilian_tab else None
+    boss_tab = find_boss_tab() if targets_ready else None
+    zhilian_tab = find_zhilian_tab() if targets_ready else None
+    zhilian_page = inspect_zhilian_page(zhilian_tab) if targets_ready and zhilian_tab else None
     browser_product, browser_name = _browser_identity(health)
 
     errors: list[str] = []
@@ -149,6 +159,10 @@ def print_browser_diagnostics(config: dict[str, Any] | None = None, console: Con
         out.print("[green]✓[/green] 已连接 Chrome")
     elif any("non-CareerFlow" in error for error in result["errors"]):
         out.print("[yellow]![/yellow] 暂未检测 Chrome：Browser Runtime 端口被占用，无法启动内置 Runtime。")
+    elif result["runtime"]:
+        out.print("[red]✗[/red] 浏览器运行组件已运行，但未连接到开启远程调试的 Chrome。")
+        out.print("  请打开调试版 Chrome（访问 chrome://inspect/#remote-debugging 并勾选 Allow remote debugging），并登录对应平台。")
+        out.print("  或使用: chrome.exe --remote-debugging-port=9222")
     else:
         out.print("[red]✗[/red] 未发现 Chrome 调试端口。")
         out.print("  请打开 Chrome，访问 chrome://inspect/#remote-debugging，勾选 Allow remote debugging。")

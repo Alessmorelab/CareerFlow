@@ -24,6 +24,7 @@ import { Slider } from '@/components/ui/slider'
 import { TagsInput } from '@/components/ui/tags-input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CityMultiSelect, type CityOption } from '@/components/config/CityMultiSelect'
+import { NATIONWIDE_CITY, PlatformCityMultiSelect, type CityChoice } from '@/components/config/PlatformCityMultiSelect'
 import { ResumeUploadSection } from '@/components/config/ResumeUploadSection'
 import { SendWindowsInput, sendWindowsError } from '@/components/config/SendWindowsInput'
 import { apiClient, fetchConfigModels } from '@/lib/apiClient'
@@ -148,7 +149,8 @@ export default function SettingsPage() {
   const [zhilianCityOptions, setZhilianCityOptions] = useState<CityOption[]>([])
   const [job51CityOptions, setJob51CityOptions] = useState<CityOption[]>([])
   const [liepinCityOptions, setLiepinCityOptions] = useState<CityOption[]>([])
-  const [shixisengCityOptions, setShixisengCityOptions] = useState<CityOption[]>([])
+  const [shixisengCityOptions, setShixisengCityOptions] = useState<CityChoice[]>([])
+  const [shixisengCityNote, setShixisengCityNote] = useState('')
   const [cityRefreshing, setCityRefreshing] = useState(false)
   const [cityMessage, setCityMessage] = useState('')
 
@@ -176,13 +178,21 @@ export default function SettingsPage() {
 
   useEffect(() => {
     let disposed = false
-    const loadCities = async (url: string, setter: (cities: CityOption[]) => void, reportError = false) => {
+    const loadCities = async (
+      url: string,
+      setter: (cities: CityOption[]) => void,
+      reportError = false,
+      noteSetter?: (note: string) => void,
+    ) => {
       try {
-        const data = await apiClient.get<{ ok?: boolean; cities?: CityOption[]; error?: string }>(url, {
+        const data = await apiClient.get<{ ok?: boolean; cities?: CityOption[]; note?: string; error?: string }>(url, {
           silent: true,
         })
         if (disposed) return
-        if (data?.ok !== false && Array.isArray(data?.cities)) setter(data.cities)
+        if (data?.ok !== false && Array.isArray(data?.cities)) {
+          setter(data.cities)
+          if (noteSetter && typeof data.note === 'string') noteSetter(data.note)
+        }
         if (reportError && data && data.ok === false) {
           setCityMessage(data.error || '本地城市列表读取失败')
         }
@@ -194,7 +204,7 @@ export default function SettingsPage() {
     void loadCities('/api/cities?platform=zhilian', setZhilianCityOptions)
     void loadCities('/api/cities?platform=51job', setJob51CityOptions)
     void loadCities('/api/cities?platform=liepin', setLiepinCityOptions)
-    void loadCities('/api/cities?platform=shixiseng', setShixisengCityOptions)
+    void loadCities('/api/cities?platform=shixiseng', setShixisengCityOptions as (cities: CityOption[]) => void, false, setShixisengCityNote)
     return () => {
       disposed = true
     }
@@ -405,7 +415,7 @@ export default function SettingsPage() {
     updatePlatformSearch('boss', `filters.${key}`, next)
   }
 
-  const cityOptionsForPlatform = (platform: PlatformId): CityOption[] => {
+  const cityOptionsForPlatform = (platform: PlatformId): CityChoice[] => {
     if (platform === 'zhilian') return zhilianCityOptions
     if (platform === '51job') return job51CityOptions
     if (platform === 'liepin') return liepinCityOptions
@@ -414,21 +424,27 @@ export default function SettingsPage() {
   }
 
   const updatePlatformCities = (platform: PlatformId, cities: string[]) => {
-    const platformCityOptions =
-      platform === 'shixiseng' ? shixisengCityOptions : cityOptionsForPlatform(platform)
-    const cityCodes =
-      platform !== 'boss'
-        ? Object.fromEntries(
-            cities
-              .map(city => {
-                const found = platformCityOptions.find(
-                  option => option.name.replace(/市$/, '') === city.replace(/市$/, ''),
-                )
-                return [city, found?.code || '']
-              })
-              .filter(([, code]) => code),
-          )
-        : Object.fromEntries(cityOptions.filter(city => cities.includes(city.name)).map(city => [city.name, city.code]))
+    let cityCodes: Record<string, string> = {}
+    if (platform === 'boss') {
+      cityCodes = Object.fromEntries(
+        cityOptions.filter(city => cities.includes(city.name)).map(city => [city.name, city.code]),
+      )
+      if (cities.includes(NATIONWIDE_CITY) && !cityCodes[NATIONWIDE_CITY]) {
+        cityCodes[NATIONWIDE_CITY] = '100010000'
+      }
+    } else if (platform !== 'shixiseng') {
+      const platformCityOptions = cityOptionsForPlatform(platform)
+      cityCodes = Object.fromEntries(
+        cities
+          .map(city => {
+            const found = platformCityOptions.find(
+              option => option.name.replace(/市$/, '') === city.replace(/市$/, ''),
+            )
+            return [city, found?.code || '']
+          })
+          .filter(([, code]) => Boolean(code)),
+      )
+    }
     const updates: Array<[string, unknown]> = [
       [`platforms.${platform}.search.cities`, cities],
       [`platforms.${platform}.search.city_codes`, cityCodes],
@@ -757,7 +773,6 @@ export default function SettingsPage() {
                   : platform === 'boss'
                     ? config.profile?.target_cities || []
                     : []
-              const cityInput = cities.join(', ')
               const bossFilters = search.filters && typeof search.filters === 'object' ? search.filters : {}
 
               return (
@@ -819,29 +834,26 @@ export default function SettingsPage() {
                           />
                         ) : (
                           <>
-                            <Input
-                              list={`config-${platform}-city-options`}
-                              value={cityInput}
-                              onChange={event =>
-                                updatePlatformCities(
-                                  platform,
-                                  event.target.value
-                                    .split(/[,，]/)
-                                    .map(v => v.trim())
-                                    .filter(Boolean),
-                                )
+                            <PlatformCityMultiSelect
+                              platformLabel={PLATFORM_SHORT_LABELS[platform]}
+                              options={platformCityOptions}
+                              value={cities}
+                              onChange={value => updatePlatformCities(platform, value)}
+                              allowNationwide={
+                                platform === 'shixiseng' ||
+                                platformCityOptions.some(option => option.name === NATIONWIDE_CITY)
                               }
-                              placeholder={PLATFORM_META[platform].cityPlaceholder}
+                              strictCatalog={platform !== 'shixiseng'}
                             />
-                            <datalist id={`config-${platform}-city-options`}>
-                              {platformCityOptions.map(city => (
-                                <option key={city.code} value={city.name} />
-                              ))}
-                            </datalist>
                             <p className="mt-1 text-xs text-muted">
                               {usingShixisengFallback
                                 ? `实习僧专属城市目录暂未返回，已自动回退使用通用城市列表（${platformCityOptions.length} 个城市）。`
-                                : `${PLATFORM_SHORT_LABELS[platform]}仅使用已验证城市编码；内置 ${platformCityOptions.length} 个城市。`}
+                                : platform === 'shixiseng'
+                                  ? shixisengCityNote ||
+                                    `实习僧直接使用城市名称搜索，支持同时多选多个城市或单独选择「不限（全国）」（内置 ${platformCityOptions.length} 个城市）。`
+                                  : platform === 'zhilian'
+                                    ? `智联招聘支持多选已验证城市或单独选择「不限（全国）」；内置 ${platformCityOptions.length} 个城市。`
+                                    : `${PLATFORM_SHORT_LABELS[platform]}仅使用已验证城市编码，支持多选；内置 ${platformCityOptions.length} 个城市。`}
                             </p>
                           </>
                         )}

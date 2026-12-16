@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { CollectJobsDialog } from './CollectJobsDialog'
 
 beforeEach(() => {
@@ -61,7 +61,17 @@ it('supports selecting shixiseng readonly collection and gracefully falls back w
       return new Response(JSON.stringify({ ok: false, error: 'unavailable' }), { status: 500 })
     }
     if (url === '/api/cities') {
-      return new Response(JSON.stringify({ ok: true, cities: [{ name: '北京', code: '101010100' }] }), { status: 200 })
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          cities: [
+            { name: '北京', code: '101010100' },
+            { name: '杭州', code: '101210100' },
+            { name: '上海', code: '101020100' },
+          ],
+        }),
+        { status: 200 },
+      )
     }
     if (url.startsWith('/api/collection/runs')) {
       return new Response(JSON.stringify([]), { status: 200 })
@@ -77,6 +87,15 @@ it('supports selecting shixiseng readonly collection and gracefully falls back w
   expect(screen.getByText(/实习僧专属城市目录暂不可用，已回退使用通用城市列表/)).toBeTruthy()
   expect(screen.getAllByText('只读采集').length).toBeGreaterThanOrEqual(1)
 
+  const cityGroup = screen.getByRole('group', { name: '实习僧搜索城市' })
+  expect(within(cityGroup).getByLabelText('移除北京')).toBeTruthy()
+  // Multi-select specific cities, then switch to mutually exclusive nationwide
+  fireEvent.click(within(cityGroup).getByLabelText('杭州'))
+  expect(within(cityGroup).getByLabelText('移除杭州')).toBeTruthy()
+  fireEvent.click(within(cityGroup).getByRole('button', { name: '不限（全国）' }))
+  expect(within(cityGroup).queryByLabelText('移除北京')).toBeNull()
+  expect(within(cityGroup).getByLabelText('移除全国')).toBeTruthy()
+
   fireEvent.click(screen.getByRole('button', { name: '重新采集' }))
   await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
   expect(start.mock.calls[0][0]).toMatchObject({
@@ -84,11 +103,67 @@ it('supports selecting shixiseng readonly collection and gracefully falls back w
     platforms: {
       shixiseng: {
         keywords: ['后端实习'],
-        cities: ['北京'],
+        cities: ['全国'],
+        city_codes: {},
         max_pages: 2,
         sort: 'default',
       },
     },
   })
   expect(close).toHaveBeenCalled()
+})
+
+it('submits multiple specific cities selected in CollectJobsDialog without nationwide conflict', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url === '/api/config') {
+      return new Response(
+        JSON.stringify({
+          platforms: {
+            boss: { enabled: false },
+            shixiseng: { enabled: true, search: { keywords: ['Agent开发'], cities: ['全国'], max_pages: 1 } },
+          },
+          collection: { default_order: ['shixiseng'] },
+        }),
+        { status: 200 },
+      )
+    }
+    if (url === '/api/cities?platform=shixiseng') {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          source: 'names',
+          cities: [{ name: '杭州' }, { name: '上海' }, { name: '北京' }],
+        }),
+        { status: 200 },
+      )
+    }
+    if (url.startsWith('/api/collection/runs')) {
+      return new Response(JSON.stringify([]), { status: 200 })
+    }
+    return new Response(JSON.stringify({ ok: true, cities: [] }), { status: 200 })
+  }))
+
+  const start = vi.fn(async (_options: Record<string, unknown>) => ({ ok: true }))
+  render(<CollectJobsDialog open activeTask={null} onClose={vi.fn()} onStart={start} />)
+
+  await screen.findByDisplayValue('Agent开发')
+  const cityGroup = screen.getByRole('group', { name: '实习僧搜索城市' })
+  expect(within(cityGroup).getByLabelText('移除全国')).toBeTruthy()
+  fireEvent.click(within(cityGroup).getByLabelText('杭州'))
+  expect(within(cityGroup).queryByLabelText('移除全国')).toBeNull()
+  fireEvent.click(within(cityGroup).getByLabelText('上海'))
+
+  fireEvent.click(screen.getByRole('button', { name: '重新采集' }))
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+  expect(start.mock.calls[0][0]).toMatchObject({
+    platform_order: ['shixiseng'],
+    platforms: {
+      shixiseng: {
+        keywords: ['Agent开发'],
+        cities: ['杭州', '上海'],
+        city_codes: {},
+      },
+    },
+  })
 })

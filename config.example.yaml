@@ -84,7 +84,7 @@ platforms:
     # 开启 profile.allow_internship，在已连接的 Chrome 中登录实习僧并保留标签页。仅采集和评分，需手动投递。
     search:
       keywords: []
-      cities: []  # 如 [上海] 或 [全国]
+      cities: []  # 如 [杭州, 上海]；不限城市时单独填 [全国]
       max_pages: 1
       max_jobs: 10  # 每轮新增上限，1-60。每日最多读取 60 个详情页。
       sort: default

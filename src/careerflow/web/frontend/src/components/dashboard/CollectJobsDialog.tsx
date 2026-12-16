@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, RefreshCw, X } from 'lucide-react'
+import {
+  NATIONWIDE_CITY,
+  PlatformCityMultiSelect,
+  normalizeCityNames,
+  type CityChoice,
+} from '@/components/config/PlatformCityMultiSelect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -74,7 +80,7 @@ function normalizeCityName(value: string) {
   return city.replace(/市$/, '')
 }
 
-function findPlatformCity(city: string, options: PlatformCityOption[]) {
+function findPlatformCity(city: string, options: CityChoice[]) {
   const target = normalizeCityName(city)
   return options.find(option => normalizeCityName(option.name) === target)
 }
@@ -94,8 +100,8 @@ function draftFromConfig(config: Record<string, any> | null, platform: PlatformI
     sort: specific.sort || legacy.sort,
   }
   const cities = Array.isArray(configured.cities) && configured.cities.length
-    ? configured.cities
-    : platform === 'boss' ? (config?.profile?.target_cities || []) : []
+    ? normalizeCityNames(configured.cities)
+    : platform === 'boss' ? normalizeCityNames(config?.profile?.target_cities || []) : []
   return {
     enabled: config?.platforms?.[platform]?.enabled ?? platform === 'boss',
     keywords: Array.isArray(configured.keywords) ? configured.keywords.join(', ') : '',
@@ -123,7 +129,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
   const [zhilianCities, setZhilianCities] = useState<PlatformCityOption[]>([])
   const [job51Cities, setJob51Cities] = useState<PlatformCityOption[]>([])
   const [liepinCities, setLiepinCities] = useState<PlatformCityOption[]>([])
-  const [shixisengCities, setShixisengCities] = useState<PlatformCityOption[]>([])
+  const [shixisengCities, setShixisengCities] = useState<CityChoice[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -277,27 +283,38 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
     for (const platform of enabledOrder) {
       const draft = drafts[platform]
       const keywords = splitValues(draft.keywords)
-      const cities = splitValues(draft.cities)
+      const cities = normalizeCityNames(draft.cities)
       if (!keywords.length || !cities.length) {
         setError(`${PLATFORM_LABELS[platform]} 需要至少一个关键词和城市。`)
         return
       }
-      const configuredCodes = parseCityCodes(draft.cityCodes)
-      const platformCities =
+      if (cities.includes(NATIONWIDE_CITY) && cities.length > 1) {
+        setError(`${PLATFORM_LABELS[platform]} 的「不限（全国）」不能与具体城市同时选择。`)
+        return
+      }
+      const configuredCodes = platform === 'shixiseng' ? {} : parseCityCodes(draft.cityCodes)
+      const platformCities: CityChoice[] =
         platform === 'zhilian'
           ? zhilianCities
           : platform === '51job'
             ? job51Cities
             : platform === 'liepin'
               ? liepinCities
-              : platform === 'shixiseng'
-                ? shixisengCities
-                : []
+              : []
       const requiresStrictCityCatalog =
-        platform !== 'boss' && (platform !== 'shixiseng' || shixisengCities.length > 0)
+        platform !== 'boss' && platform !== 'shixiseng'
       const cityCodes = requiresStrictCityCatalog
         ? Object.fromEntries(cities.map(city => [city, findPlatformCity(city, platformCities)?.code || configuredCodes[city] || '']).filter(([, code]) => code))
-        : configuredCodes
+        : platform === 'boss'
+          ? {
+              ...configuredCodes,
+              ...Object.fromEntries(
+                cities
+                  .map(city => [city, findPlatformCity(city, generalCities)?.code || configuredCodes[city] || (city === NATIONWIDE_CITY ? '100010000' : '')])
+                  .filter(([, code]) => Boolean(code)),
+              ),
+            }
+          : {}
       if (requiresStrictCityCatalog && cities.some(city => !cityCodes[city])) {
         const missing = cities.filter(city => !cityCodes[city]).join('、')
         setError(`${PLATFORM_SHORT_LABELS[platform]} 内置城市目录暂未收录：${missing}。请选择已验证城市。`)
@@ -388,16 +405,22 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
             const label = PLATFORM_LABELS[platform]
             const isReadonly = isReadonlyPlatform(platform)
             const usingShixisengFallback = platform === 'shixiseng' && shixisengCities.length === 0
-            const platformCities =
-              platform === 'zhilian'
-                ? zhilianCities
-                : platform === '51job'
-                  ? job51Cities
-                  : platform === 'liepin'
-                    ? liepinCities
-                    : platform === 'shixiseng'
-                      ? (shixisengCities.length > 0 ? shixisengCities : generalCities)
-                      : []
+            const platformCities: CityChoice[] =
+              platform === 'boss'
+                ? generalCities
+                : platform === 'zhilian'
+                  ? zhilianCities
+                  : platform === '51job'
+                    ? job51Cities
+                    : platform === 'liepin'
+                      ? liepinCities
+                      : platform === 'shixiseng'
+                        ? (shixisengCities.length > 0 ? shixisengCities : generalCities)
+                        : []
+            const allowNationwide =
+              platform === 'boss' ||
+              platform === 'shixiseng' ||
+              platformCities.some(city => city.name === NATIONWIDE_CITY)
             return (
               <section key={platform} className={`rounded-2xl border p-4 ${draft.enabled ? 'border-primary/30 bg-surface' : 'border-card-border bg-card opacity-70'}`}>
                 <div className="flex items-center justify-between gap-3">
@@ -420,26 +443,36 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
                 </div>
                 {draft.enabled && <div className="mt-4 space-y-3">
                   <label className="block text-xs font-semibold text-muted">关键词（逗号或换行分隔）<Input value={draft.keywords} onChange={event => updateDraft(platform, 'keywords', event.target.value)} placeholder="AI 产品经理, 产品运营" /></label>
-                  <label className="block text-xs font-semibold text-muted">城市（逗号或换行分隔）<Input list={`${platform}-city-options`} value={draft.cities} onChange={event => updateDraft(platform, 'cities', event.target.value)} placeholder={PLATFORM_META[platform].cityPlaceholder} /></label>
-                  {isReadonly ? <>
-                    <datalist id={`${platform}-city-options`}>{platformCities.map(city => <option key={city.code} value={city.name} />)}</datalist>
-                    <div className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs text-muted">
-                      <div className="font-semibold text-foreground">平台城市编码</div>
-                      <p className="mt-1">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-muted">搜索城市</div>
+                    <PlatformCityMultiSelect
+                      platformLabel={PLATFORM_SHORT_LABELS[platform]}
+                      options={platformCities}
+                      value={draft.cities}
+                      onChange={names => updateDraft(platform, 'cities', names.join(', '))}
+                      allowNationwide={allowNationwide}
+                      showCode={platform === 'boss'}
+                      strictCatalog={isReadonly && platform !== 'shixiseng'}
+                    />
+                    {platform === 'shixiseng' ? (
+                      <p className="text-xs text-muted">
                         {usingShixisengFallback
                           ? '实习僧专属城市目录暂不可用，已回退使用通用城市列表，仅执行只读采集。'
-                          : `系统只使用已验证的${PLATFORM_SHORT_LABELS[platform]}城市编码，不会猜测。`}
+                          : '实习僧直接使用城市名称搜索，支持多选城市或单独选择「不限（全国）」。'}
                       </p>
-                      {!usingShixisengFallback && !!splitValues(draft.cities).length && <div className="mt-2 flex flex-wrap gap-1">
-                        {splitValues(draft.cities).map(city => <span key={city} className={`rounded-[3px] px-2 py-1 ${findPlatformCity(city, platformCities) ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`}>
-                          {city} · {findPlatformCity(city, platformCities) ? '已自动识别' : '暂未收录'}
-                        </span>)}
-                      </div>}
-                    </div>
-                  </> : <>
-                    <datalist id={`${platform}-city-options`}><option value="全国" /></datalist>
-                    <p className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs text-muted">BOSS 城市编码由系统内置匹配，无需填写；城市填 <span className="font-semibold text-foreground">全国</span> 可按关键词搜索全国岗位。</p>
-                  </>}
+                    ) : isReadonly ? (
+                      <div className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs text-muted">
+                        <div className="font-semibold text-foreground">平台城市编码</div>
+                        <p className="mt-1">
+                          系统只使用已验证的{PLATFORM_SHORT_LABELS[platform]}城市编码，不会猜测。
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs text-muted">
+                        BOSS 城市编码由系统内置匹配，无需填写；可多选多个具体城市，或点击 <span className="font-semibold text-foreground">不限（全国）</span> 搜索全国岗位。
+                      </p>
+                    )}
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="text-xs font-semibold text-muted">最大页数<Input type="number" min={1} max={10} value={draft.maxPages} onChange={event => updateDraft(platform, 'maxPages', event.target.value)} /></label>
                     <label className="text-xs font-semibold text-muted">排序<Select value={draft.sort} onChange={event => updateDraft(platform, 'sort', event.target.value)}><option value="default">默认</option>{PLATFORM_META[platform].supportsNewestSort && <option value="newest">最新</option>}</Select></label>

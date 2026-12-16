@@ -8,6 +8,7 @@ from bottle import abort, request, response
 
 from careerflow.ai.credentials import AIRequestError, get_ai_service, list_ai_models
 from careerflow.ai.model_destination import ModelDestinationError, public_base_url
+from careerflow.collection.platforms.shixiseng_browser import NATIONWIDE_ALIASES, normalize_search_cities
 from careerflow.config import (
     AI_SERVICE_PRESETS,
     remove_retired_collection_settings,
@@ -111,6 +112,51 @@ class SettingsRoutes:
         return cleaned
 
     @staticmethod
+    def _normalize_generic_city_list(values):
+        if isinstance(values, str):
+            values = [values]
+        if not isinstance(values, list):
+            return values
+        normalized: list[str] = []
+        for item in values:
+            if not isinstance(item, str):
+                continue
+            name = item.strip()
+            if not name:
+                continue
+            if name in NATIONWIDE_ALIASES:
+                name = "全国"
+            if name not in normalized:
+                normalized.append(name)
+        return normalized
+
+    @classmethod
+    def _normalize_city_fields(cls, data: dict) -> None:
+        platforms = data.get("platforms")
+        if isinstance(platforms, dict):
+            for platform_name, entry in platforms.items():
+                search = entry.get("search") if isinstance(entry, dict) else None
+                if not isinstance(search, dict) or "cities" not in search:
+                    continue
+                if platform_name == "shixiseng":
+                    search["cities"] = normalize_search_cities(search["cities"])
+                    search["city_codes"] = {}
+                else:
+                    search["cities"] = cls._normalize_generic_city_list(search["cities"])
+                    if platform_name == "boss" and search["cities"] == ["全国"]:
+                        codes = search.get("city_codes") if isinstance(search.get("city_codes"), dict) else {}
+                        search["city_codes"] = {**codes, "全国": "100010000"}
+        legacy_search = data.get("search")
+        if isinstance(legacy_search, dict) and "cities" in legacy_search:
+            legacy_search["cities"] = cls._normalize_generic_city_list(legacy_search["cities"])
+            if legacy_search["cities"] == ["全国"]:
+                codes = legacy_search.get("city_codes") if isinstance(legacy_search.get("city_codes"), dict) else {}
+                legacy_search["city_codes"] = {**codes, "全国": "100010000"}
+        profile = data.get("profile")
+        if isinstance(profile, dict) and "target_cities" in profile:
+            profile["target_cities"] = cls._normalize_generic_city_list(profile["target_cities"])
+
+    @staticmethod
     def _normalized_target(value):
         value = str(value or "")
         try:
@@ -165,6 +211,7 @@ class SettingsRoutes:
         data = self._sanitize_config_for_write(data)
         try:
             validate_config_send_windows(data)
+            self._normalize_city_fields(data)
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, 400)
 

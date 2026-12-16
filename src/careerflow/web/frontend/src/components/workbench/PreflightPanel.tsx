@@ -9,9 +9,10 @@ interface PreflightPanelProps {
   checks: PreflightCheck[]
   checking: boolean
   onRetry: () => void
+  notice?: string
 }
 
-export function PreflightPanel({ checks, checking, onRetry }: PreflightPanelProps) {
+export function PreflightPanel({ checks, checking, onRetry, notice }: PreflightPanelProps) {
   const [expanded, setExpanded] = useState(false)
   const navigate = useNavigate()
   const actionableChecks = checks.filter(check => check.status !== 'pass')
@@ -65,6 +66,11 @@ export function PreflightPanel({ checks, checking, onRetry }: PreflightPanelProp
           {checking ? '检查中' : '重新检查'}
         </Button>
       </div>
+      {notice && (
+        <p className="border-t border-current/10 py-1.5 text-xs leading-5 text-muted">
+          {notice}
+        </p>
+      )}
       <div id="preflight-details" hidden={!expanded} className="space-y-2 border-t border-current/10 py-2 text-xs leading-5">
         {actionableChecks.map(check => (
           <div key={`${check.id}-${check.title}`} className="break-words">

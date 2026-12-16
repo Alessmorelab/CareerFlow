@@ -100,7 +100,11 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 					"全流程平台能力",
 					"pass" if can_deliver else "error",
 					"已选择的平台均接入全流程" if can_deliver else "所选平台包含仅支持单独采集的平台",
-					f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台可进入全流程。",
+					(
+						f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台可进入全流程。"
+						if can_deliver
+						else f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台（BOSS 直聘）可进入全流程，只读平台请使用岗位采集。"
+					),
 				)
 			)
 	return checks
@@ -120,6 +124,22 @@ def _collection_city_checks(options: dict) -> list[dict[str, str]]:
 def check_ai_connection(config: dict, required: bool = True) -> list[dict[str, str]]:
 	"""Validate AI credentials and perform a no-token model-list request."""
 	return [*_check_ai_connection(config, required), *_python_runtime_checks()]
+
+
+def _is_valid_json_models_response(resp: object, *, require_data_list: bool = False) -> bool:
+	"""Return True when a models probe response carries valid JSON (not HTML fallback)."""
+	headers = getattr(resp, "headers", None)
+	raw_ct = headers.get("content-type", "") if headers is not None and hasattr(headers, "get") else ""
+	media = raw_ct.partition(";")[0].strip().lower() if isinstance(raw_ct, str) else ""
+	if media and not media.endswith(("/json", "+json")):
+		return False
+	try:
+		payload = resp.json()
+	except Exception:
+		return False
+	if require_data_list:
+		return isinstance(payload, dict) and isinstance(payload.get("data"), list)
+	return isinstance(payload, (dict, list))
 
 
 def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
@@ -169,13 +189,19 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 			)
 		]
 
+	base = base_url.rstrip("/")
+	can_fallback_v1 = False
 	if provider == "openai_compatible":
-		models_url = f"{base_url.rstrip('/')}/models"
+		models_url = f"{base}/models"
 		headers = {"Authorization": f"Bearer {credential}"}
+		try:
+			can_fallback_v1 = bool(base) and not httpx.URL(base).path.rstrip("/")
+		except (httpx.InvalidURL, ValueError):
+			can_fallback_v1 = False
 	else:
 		models_url = (
-			f"{base_url.rstrip('/')}/v1/models"
-			if base_url
+			f"{base}/v1/models"
+			if base
 			else "https://api.anthropic.com/v1/models"
 		)
 		# 凭证块整体优先：config 任一凭证字段非空就不读 env，与 credentials 解析保持一致。
@@ -192,6 +218,21 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 
 	try:
 		result = httpx.get(models_url, headers=headers, timeout=8, follow_redirects=True, trust_env=False)
+		if (
+			provider == "openai_compatible"
+			and can_fallback_v1
+			and (
+				result.status_code in {404, 405}
+				or (result.status_code < 400 and not _is_valid_json_models_response(result, require_data_list=True))
+			)
+		):
+			result = httpx.get(
+				f"{base}/v1/models",
+				headers=headers,
+				timeout=8,
+				follow_redirects=True,
+				trust_env=False,
+			)
 	except httpx.TimeoutException:
 		return [
 			_check(
@@ -284,6 +325,18 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 			)
 		]
 
+	if provider == "openai_compatible" and not _is_valid_json_models_response(result):
+		return [
+			_check(
+				"ai_connection",
+				"AI 接口连接",
+				severity,
+				"AI 接口未返回有效 JSON（可能是网页或错误的 Base URL）",
+				"请核对 Base URL 是否指向 API 地址（例如补充 /v1 路径），然后重新检测。",
+				"config",
+			)
+		]
+
 	return [
 		_check(
 			"ai_connection",
@@ -355,8 +408,8 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 				"chrome_connection",
 				"Chrome 远程调试",
 				"error",
-				"没有连接到开启远程调试的 Google Chrome",
-				"请打开 Google Chrome，访问 chrome://inspect/#remote-debugging，并开启 Allow remote debugging，然后重新检测。",
+				"浏览器运行组件已运行，但未连接到开启远程调试的 Chrome",
+				"浏览器运行组件已运行，但未连接到开启远程调试的 Chrome（请打开调试版 Chrome，访问 chrome://inspect/#remote-debugging 并开启 Allow remote debugging，登录对应平台后重新检查）。",
 				"browser",
 			)
 		)

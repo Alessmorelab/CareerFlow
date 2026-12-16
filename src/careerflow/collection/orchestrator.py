@@ -20,7 +20,11 @@ from careerflow.collection.models import (
 from careerflow.collection.platforms.boss import BossCollector, normalize_boss_search_filters
 from careerflow.collection.platforms.job51 import Job51Collector, get_51job_city_code
 from careerflow.collection.platforms.liepin import LiepinCollector, get_liepin_city_code
-from careerflow.collection.platforms.shixiseng_browser import BrowserShixisengCollector
+from careerflow.collection.platforms.shixiseng_browser import (
+    NATIONWIDE_ALIASES,
+    BrowserShixisengCollector,
+    normalize_search_cities,
+)
 from careerflow.collection.platforms.zhilian import ZhilianCollector, get_zhilian_city_code
 from careerflow.collection.registry import CollectorRegistry
 from careerflow.collection_run_store import (
@@ -66,6 +70,15 @@ def _clean_strings(values: Any) -> list[str]:
     return result
 
 
+def _clean_cities(values: Any) -> list[str]:
+    cleaned = []
+    for city in _clean_strings(values):
+        normalized = "全国" if city in NATIONWIDE_ALIASES else city
+        if normalized not in cleaned:
+            cleaned.append(normalized)
+    return cleaned
+
+
 def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build a validated collection request while keeping legacy BOSS config compatible."""
     supplied = deepcopy(raw_options) if isinstance(raw_options, dict) else {}
@@ -107,7 +120,7 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
             base["cities"] = config.get("profile", {}).get("target_cities", ["北京"])
         platforms[platform] = {
             "keywords": _clean_strings(base.get("keywords")),
-            "cities": _clean_strings(base.get("cities")),
+            "cities": base.get("cities", []),
             "city_codes": {
                 str(key).strip(): str(value).strip()
                 for key, value in (base.get("city_codes") or {}).items()
@@ -130,13 +143,14 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
         configured_order = config.get("collection", {}).get("default_order") if isinstance(config.get("collection"), dict) else None
         order = configured_order if isinstance(configured_order, list) else ["boss"]
         if not supplied:
-            enabled_platforms = {"boss"}
-            for platform, value in configured_platforms.items():
-                if isinstance(value, dict) and value.get("enabled"):
-                    enabled_platforms.add(str(platform))
-            order = [platform for platform in order if platform in enabled_platforms]
+            enabled_platforms = [
+                name for name in SORT_OPTIONS
+                if isinstance(settings := configured_platforms.get(name, {}), dict)
+                and settings.get("enabled", name == "boss")
+            ]
+            order = [name for name in order if name in enabled_platforms]
             if not order:
-                order = ["boss"]
+                order = enabled_platforms
     order = [str(value).strip() for value in order if str(value).strip()] if isinstance(order, list) else []
     selected_platforms = supplied.get("platforms") if isinstance(supplied.get("platforms"), dict) else None
     if supplied and selected_platforms is not None:
@@ -194,14 +208,22 @@ def validate_collection_options(options: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(value, dict):
             raise ValueError(f"{platform} 平台配置无效")
         keywords = _clean_strings(value.get("keywords"))
-        cities = _clean_strings(value.get("cities"))
+        cities = (
+            normalize_search_cities(value.get("cities", []))
+            if platform == "shixiseng"
+            else _clean_cities(value.get("cities"))
+        )
         if not keywords:
             raise ValueError(f"{platform} 至少需要一个非空关键词")
+        if not cities and platform == "shixiseng":
+            raise ValueError("实习僧请选择具体城市或“不限（全国）”。")
         if not cities:
             raise ValueError(f"{platform} 至少需要一个城市")
         city_codes = value.get("city_codes") if isinstance(value.get("city_codes"), dict) else {}
         city_codes = {str(key).strip(): str(code).strip() for key, code in city_codes.items() if str(key).strip()}
-        if platform == "zhilian":
+        if platform == "shixiseng":
+            city_codes = {}
+        elif platform == "zhilian":
             for city in cities:
                 resolved = get_zhilian_city_code(city)
                 if resolved:
