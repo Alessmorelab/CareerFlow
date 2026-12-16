@@ -650,7 +650,9 @@ def shixiseng_detail_updates(conn: sqlite3.Connection, job: dict[str, Any]) -> t
         return None, {}
     placeholders = {"title": "职位名称待核对", "company": "公司未知", "recruitment_type": "unknown"}
     updates = {}
-    for field in ("title", "company", "city", "salary", "education", "jd", "recruitment_type"):
+    for field in (
+        "title", "company", "company_industry", "company_size", "city", "salary", "education", "jd", "recruitment_type",
+    ):
         unknown = {"", placeholders.get(field, "")}
         value = job.get(field)
         if str(row[field] or "").strip() in unknown and str(value or "").strip() not in unknown:

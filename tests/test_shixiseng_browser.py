@@ -526,3 +526,54 @@ def test_missing_tab_and_full_flow_preflight():
         assert any(c["id"] == "shixiseng_tab" and c["status"] == "error" for c in checks)
         checks = collect_preflight_checks("full", config, options)
         assert any(c["id"] == "full_flow_platform" and c["status"] == "error" for c in checks)
+
+
+def _collect_company_detail(db_path, detail):
+    class CompanyRuntime(FixtureRuntime):
+        def evaluate(self, tab, script, timeout):
+            if script == READ_DETAIL:
+                return detail
+            return super().evaluate(tab, script, timeout)
+
+    config = {"_workbench_stop_event": InstantEvent(), "profile": {"allow_internship": True}}
+    options = {"platform_order": ["shixiseng"], "platforms": {"shixiseng": {"cities": ["上海"], "keywords": ["Python"]}}}
+    with patch("careerflow.collection.orchestrator.BrowserShixisengCollector",
+               side_effect=lambda cfg, conn: BrowserShixisengCollector(cfg, conn, runtime=CompanyRuntime())):
+        return CollectionOrchestrator(config, db_path=db_path).run(options)
+
+
+def test_new_job_persists_clean_company_fields_from_raw_detail(tmp_path):
+    path = tmp_path / "jobs.db"
+    raw = FixtureRuntime().evaluate("detail", READ_DETAIL, 5)
+    raw.update(company_industry="  企业服务/\u00a0  咨询  ", company_size=" 50-150人 ")
+    assert _collect_company_detail(path, raw)["collected_job_ids"] == ["shixiseng:inn_sample"]
+    db = get_db(path)
+    try:
+        [row] = db.execute("SELECT company_industry, company_size FROM jobs")
+        assert tuple(row) == ("企业服务/ 咨询", "50-150人")
+        raw.update(company_industry="软件", company_size="2000人以上")
+        assert _collect_company_detail(path, raw)["platforms"]["shixiseng"]["duplicate"] == 1
+        [row] = db.execute("SELECT company_industry, company_size FROM jobs")
+        assert tuple(row) == ("企业服务/ 咨询", "50-150人")
+    finally:
+        db.close()
+
+
+def test_old_job_backfills_only_valid_company_fields_from_visible_detail(tmp_path):
+    path = tmp_path / "jobs.db"
+    rendered = ("职位描述：带领50人团队\n工作地点：上海市浦东新区\n公司简介\n示例公司\n"
+                "“我们的愿景”\n氛围好\n周末双休\n互联网/游戏/软件\n民营企业\n2000人以上\n全国\n职位百科\n其他行业\n15人以下")
+    raw = _read_visible_detail(rendered)
+    db = get_db(path)
+    try:
+        old = build_candidate(raw, ["上海"], "Python").as_job_record()
+        insert_job(db, {**old, "company_industry": "", "company_size": ""})
+        for industry, size in [("软\ue000件", "1\uf8ff人"), ("行" * 201, "1" * 201 + "人"), ("", "周末双休")]:
+            bad = {**raw, "company_industry": industry, "company_size": size}
+            assert _collect_company_detail(path, bad)["platforms"]["shixiseng"]["duplicate"] == 1
+        result = _collect_company_detail(path, raw)
+        assert result["collected_job_ids"] == [] and result["platforms"]["shixiseng"]["duplicate"] == 0
+        [row] = db.execute("SELECT company_industry, company_size FROM jobs")
+        assert tuple(row) == ("互联网/游戏/软件", "2000人以上")
+    finally:
+        db.close()
