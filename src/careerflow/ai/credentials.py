@@ -10,7 +10,39 @@ from careerflow.ai.model_destination import ModelDestinationError, PublicModelTr
 from careerflow.config import AI_SERVICE_PRESETS
 
 _MODEL_RESOLVE_CACHE: dict[tuple[str, str, str], str] = {}
+_OPENAI_V1_BASE_CACHE: set[tuple[str, str]] = set()
 _THINKING_MODES = {"auto", "disabled", "enabled", "off"}
+
+
+def clear_openai_v1_cache() -> None:
+    """Reset the in-process unversioned OpenAI base -> /v1 fallback cache."""
+    _OPENAI_V1_BASE_CACHE.clear()
+
+
+def _is_unversioned_base_url(base: str) -> bool:
+    try:
+        return bool(base) and not httpx.URL(base).path.rstrip("/")
+    except (httpx.InvalidURL, ValueError):
+        return False
+
+
+def _response_media_type(response: object) -> str:
+    headers = getattr(response, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return ""
+    raw = headers.get("content-type", "")
+    return raw.partition(";")[0].strip().lower() if isinstance(raw, str) else ""
+
+
+def _is_non_json_media_type(response: object) -> bool:
+    media = _response_media_type(response)
+    return bool(media and not media.endswith(("/json", "+json")))
+
+
+def _is_valid_openai_chat_payload(payload: object) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    return isinstance(payload.get("choices"), list) or "output_text" in payload
 
 
 def _ambient_proxy_vars() -> bool:
@@ -657,13 +689,16 @@ def call_openai_compatible_text(
     mode, budget = resolve_thinking_options(config, purpose)
     strategies = _openai_thinking_strategies(mode, budget, max_tokens)
     request_timeout = _coerce_timeout(timeout if timeout is not None else ai_cfg.get("timeout_seconds", 60))
+    base = base_url.strip().rstrip("/")
+    unversioned = _is_unversioned_base_url(base)
+    cache_key = (base, _credential_fingerprint(api_key))
+    use_v1 = unversioned and cache_key in _OPENAI_V1_BASE_CACHE
     thinking_rejected = False
     compatibility_error: Exception | None = None
     output_truncated = False
     for overrides, token_limit in strategies:
         if thinking_rejected and "thinking" in overrides:
             continue
-        response = None
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
@@ -671,22 +706,61 @@ def call_openai_compatible_text(
             "temperature": 0.2,
             **overrides,
         }
-        try:
-            response = httpx.post(
-                f"{base_url.rstrip('/')}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json=payload,
-                timeout=request_timeout,
-                trust_env=ai_cfg.get("trust_env") is True,
-            )
-            response.raise_for_status()
-            payload_data = response.json()
-        except Exception as exc:
-            if _is_thinking_compatibility_error(exc, response):
-                thinking_rejected = True
-                compatibility_error = exc
-                continue
-            raise normalize_ai_error(exc, response) from exc
+        payload_data = None
+        while True:
+            endpoint = f"{base}/v1/chat/completions" if use_v1 else f"{base}/chat/completions"
+            can_fallback_v1 = unversioned and not use_v1
+            response = None
+            try:
+                response = httpx.post(
+                    endpoint,
+                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                    json=payload,
+                    timeout=request_timeout,
+                    trust_env=ai_cfg.get("trust_env") is True,
+                )
+                status_code = getattr(response, "status_code", None)
+                if (
+                    can_fallback_v1
+                    and status_code in {404, 405}
+                    and not _is_thinking_compatibility_error(RuntimeError(f"HTTP {status_code}"), response)
+                ):
+                    use_v1 = True
+                    continue
+                response.raise_for_status()
+                if _is_non_json_media_type(response):
+                    raise ValueError("Non-JSON response media type")
+                payload_data = response.json()
+                if not _is_valid_openai_chat_payload(payload_data):
+                    if can_fallback_v1:
+                        use_v1 = True
+                        continue
+                    if not isinstance(payload_data, dict):
+                        raise ValueError("Invalid JSON response payload")
+            except Exception as exc:
+                exc_status = getattr(exc, "status_code", None) or getattr(response, "status_code", None)
+                if can_fallback_v1 and (
+                    (exc_status in {404, 405} and not _is_thinking_compatibility_error(exc, response))
+                    or isinstance(exc, ValueError)
+                ):
+                    use_v1 = True
+                    continue
+                if use_v1 and cache_key in _OPENAI_V1_BASE_CACHE and (
+                    exc_status in {404, 405} or isinstance(exc, ValueError)
+                ):
+                    _OPENAI_V1_BASE_CACHE.discard(cache_key)
+                if _is_thinking_compatibility_error(exc, response):
+                    thinking_rejected = True
+                    compatibility_error = exc
+                    payload_data = None
+                    break
+                raise normalize_ai_error(exc, response) from exc
+            if use_v1 and unversioned and _is_valid_openai_chat_payload(payload_data):
+                _OPENAI_V1_BASE_CACHE.add(cache_key)
+            break
+
+        if payload_data is None:
+            continue
 
         choices = payload_data.get("choices", []) if isinstance(payload_data, dict) else []
         if not choices:
@@ -743,7 +817,7 @@ def resolve_openai_model(model: str, config: dict) -> str:
         return _MODEL_RESOLVE_CACHE[cache_key]
 
     urls = [f"{base}/models"]
-    if not base.endswith("/v1"):
+    if _is_unversioned_base_url(base):
         urls.append(f"{base}/v1/models")
 
     resolved = model
@@ -752,10 +826,14 @@ def resolve_openai_model(model: str, config: dict) -> str:
         try:
             response = httpx.get(url, headers=headers, timeout=10, trust_env=config.get("ai", {}).get("trust_env") is True)
             response.raise_for_status()
+            if _is_non_json_media_type(response):
+                continue
             payload = response.json()
+            if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+                continue
             model_ids = [
                 str(item.get("id") or "")
-                for item in payload.get("data", [])
+                for item in payload["data"]
                 if isinstance(item, dict)
             ]
         except Exception:

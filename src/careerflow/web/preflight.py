@@ -126,6 +126,22 @@ def check_ai_connection(config: dict, required: bool = True) -> list[dict[str, s
 	return [*_check_ai_connection(config, required), *_python_runtime_checks()]
 
 
+def _is_valid_json_models_response(resp: object, *, require_data_list: bool = False) -> bool:
+	"""Return True when a models probe response carries valid JSON (not HTML fallback)."""
+	headers = getattr(resp, "headers", None)
+	raw_ct = headers.get("content-type", "") if headers is not None and hasattr(headers, "get") else ""
+	media = raw_ct.partition(";")[0].strip().lower() if isinstance(raw_ct, str) else ""
+	if media and not media.endswith(("/json", "+json")):
+		return False
+	try:
+		payload = resp.json()
+	except Exception:
+		return False
+	if require_data_list:
+		return isinstance(payload, dict) and isinstance(payload.get("data"), list)
+	return isinstance(payload, (dict, list))
+
+
 def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 	"""Run the AI configuration and connectivity checks."""
 	ai_cfg = config.get("ai", {}) if isinstance(config.get("ai"), dict) else {}
@@ -173,13 +189,19 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 			)
 		]
 
+	base = base_url.rstrip("/")
+	can_fallback_v1 = False
 	if provider == "openai_compatible":
-		models_url = f"{base_url.rstrip('/')}/models"
+		models_url = f"{base}/models"
 		headers = {"Authorization": f"Bearer {credential}"}
+		try:
+			can_fallback_v1 = bool(base) and not httpx.URL(base).path.rstrip("/")
+		except (httpx.InvalidURL, ValueError):
+			can_fallback_v1 = False
 	else:
 		models_url = (
-			f"{base_url.rstrip('/')}/v1/models"
-			if base_url
+			f"{base}/v1/models"
+			if base
 			else "https://api.anthropic.com/v1/models"
 		)
 		# 凭证块整体优先：config 任一凭证字段非空就不读 env，与 credentials 解析保持一致。
@@ -196,6 +218,21 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 
 	try:
 		result = httpx.get(models_url, headers=headers, timeout=8, follow_redirects=True, trust_env=False)
+		if (
+			provider == "openai_compatible"
+			and can_fallback_v1
+			and (
+				result.status_code in {404, 405}
+				or (result.status_code < 400 and not _is_valid_json_models_response(result, require_data_list=True))
+			)
+		):
+			result = httpx.get(
+				f"{base}/v1/models",
+				headers=headers,
+				timeout=8,
+				follow_redirects=True,
+				trust_env=False,
+			)
 	except httpx.TimeoutException:
 		return [
 			_check(
@@ -284,6 +321,18 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 				severity,
 				f"AI 接口返回异常状态 {result.status_code}",
 				"请检查 Base URL、API Key 和服务商状态。",
+				"config",
+			)
+		]
+
+	if provider == "openai_compatible" and not _is_valid_json_models_response(result):
+		return [
+			_check(
+				"ai_connection",
+				"AI 接口连接",
+				severity,
+				"AI 接口未返回有效 JSON（可能是网页或错误的 Base URL）",
+				"请核对 Base URL 是否指向 API 地址（例如补充 /v1 路径），然后重新检测。",
 				"config",
 			)
 		]
