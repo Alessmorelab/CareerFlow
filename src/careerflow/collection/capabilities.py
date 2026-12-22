@@ -9,15 +9,23 @@ PLATFORM_LABELS = {
 }
 
 PLATFORM_CAPABILITIES: dict[str, frozenset[str]] = {
-    "boss": frozenset({"collect", "score", "greet", "deliver", "monitor"}),
+    # "chat" covers everything typed into a conversation: greetings, replies, resume images.
+    "boss": frozenset({"collect", "score", "greet", "deliver", "monitor", "chat"}),
     # New platforms start read-only. Delivery and monitoring stay locked until
     # an authorized real-account acceptance test has verified the live DOM and
     # the maintainer explicitly enables those capabilities in a later change.
     "zhilian": frozenset({"collect", "score", "greet"}),
     "51job": frozenset({"collect", "score", "greet"}),
-    "shixiseng": frozenset({"collect", "score"}),
+    # 实习僧 takes a resume without a greeting, so it delivers but never greets.
+    "shixiseng": frozenset({"collect", "score", "deliver", "monitor"}),
     "liepin": frozenset({"collect", "score", "greet"}),
 }
+
+
+# Platforms that take an application without a greeting.
+DIRECT_APPLY_PLATFORMS = frozenset(
+    name for name, supported in PLATFORM_CAPABILITIES.items() if "deliver" in supported and "greet" not in supported
+)
 
 
 def configured_platform_order(config: dict) -> list[str]:

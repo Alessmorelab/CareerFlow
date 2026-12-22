@@ -149,6 +149,7 @@ DEFAULTS: dict[str, Any] = {
         "shixiseng": {
             "enabled": False,
             "search": {"keywords": [], "cities": [], "city_codes": {}, "max_pages": 1, "max_jobs": 10, "sort": "default"},
+            "apply": {"report_time": "", "internship_time": "", "days": ""},
         },
         "liepin": {
             "enabled": False,

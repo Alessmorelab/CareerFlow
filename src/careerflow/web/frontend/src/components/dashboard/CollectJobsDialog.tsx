@@ -166,7 +166,6 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
           nextZhilian.enabled = false
           nextJob51.enabled = false
           nextLiepin.enabled = false
-          nextShixiseng.enabled = false
         }
         const configuredOrder = Array.isArray(config?.collection?.default_order) ? config.collection.default_order : ['boss']
         const enabledFromConfig = SUPPORTED_PLATFORMS.filter(platform => config?.platforms?.[platform]?.enabled === true)
@@ -181,7 +180,8 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
           liepin: nextLiepin,
           shixiseng: nextShixiseng,
         })
-        setOrder(mode === 'full' ? ['boss'] : (nextOrder.length ? nextOrder : ['boss']))
+        const usableOrder = mode === 'full' ? nextOrder.filter(platform => !isReadonlyPlatform(platform)) : nextOrder
+        setOrder(usableOrder.length ? usableOrder : ['boss'])
         setAutoScore(mode === 'full' || config?.collection?.auto_score_default === true)
         setCityPolicy({ enabled: true, warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5, ...(config?.platforms?.boss?.search?.city_yield_policy || config?.search?.city_yield_policy || {}) })
       })
@@ -456,7 +456,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
                     {platform === 'shixiseng' ? (
                       <p className="text-xs text-muted">
                         {usingShixisengFallback
-                          ? '实习僧专属城市目录暂不可用，已回退使用通用城市列表，仅执行只读采集。'
+                          ? '实习僧专属城市目录暂不可用，已回退使用通用城市列表。'
                           : '实习僧直接使用城市名称搜索，支持多选城市或单独选择「不限（全国）」。'}
                       </p>
                     ) : isReadonly ? (
@@ -484,7 +484,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         </div>
 
         <div className="mt-5 rounded-2xl bg-surface p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-[15px] font-semibold">执行顺序</div><p className="mt-1 text-xs text-muted">平台串行采集；智联、前程无忧、猎聘与实习僧仅支持只读采集，暂不执行发送或监听。</p></div><div className="flex flex-wrap gap-2">{enabledOrder.map((platform, index) => <div key={platform} className="flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-[13px] font-medium text-accent-foreground"><span>{index + 1}. {PLATFORM_SHORT_LABELS[platform]}</span><button type="button" onClick={() => move(platform, -1)} disabled={index === 0} aria-label="上移"><ArrowUp className="h-3 w-3" /></button><button type="button" onClick={() => move(platform, 1)} disabled={index === enabledOrder.length - 1} aria-label="下移"><ArrowDown className="h-3 w-3" /></button></div>)}</div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-[15px] font-semibold">执行顺序</div><p className="mt-1 text-xs text-muted">平台串行采集；智联、前程无忧、猎聘仅支持只读采集，暂不执行发送或监听。</p></div><div className="flex flex-wrap gap-2">{enabledOrder.map((platform, index) => <div key={platform} className="flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-[13px] font-medium text-accent-foreground"><span>{index + 1}. {PLATFORM_SHORT_LABELS[platform]}</span><button type="button" onClick={() => move(platform, -1)} disabled={index === 0} aria-label="上移"><ArrowUp className="h-3 w-3" /></button><button type="button" onClick={() => move(platform, 1)} disabled={index === enabledOrder.length - 1} aria-label="下移"><ArrowDown className="h-3 w-3" /></button></div>)}</div></div>
         </div>
 
         {drafts.boss.enabled && <section className="mt-4 border-t border-card-border pt-4">

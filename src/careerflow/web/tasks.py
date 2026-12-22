@@ -36,7 +36,7 @@ MAX_RETAINED_TASKS = 32
 MAX_TASK_LOGS = 256
 STAGE_LABELS = {
     "preflight": "启动检查", "collecting": "采集岗位", "scoring": "AI 评分",
-    "greeting": "生成招呼语", "delivering": "发送招呼语", "monitoring": "监测回复", "idle": "空闲",
+    "greeting": "生成招呼语", "delivering": "投递", "monitoring": "监测回复", "idle": "空闲",
 }
 
 

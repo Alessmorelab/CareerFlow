@@ -153,7 +153,7 @@ describe('OutreachPage', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('offset=20'))).toBe(true)
   })
 
-  it('displays shixiseng readonly badge, opens shixiseng.com external link, and hides auto-reply & auto-resume actions', async () => {
+  it('opens shixiseng.com for shixiseng records and hides reply & resume actions', async () => {
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     const shixisengItem = {
       id: 301,
@@ -180,7 +180,8 @@ describe('OutreachPage', () => {
 
     renderOutreach()
     expect(await screen.findByText(/澄明科技 · 后端实习生/)).toBeTruthy()
-    expect(screen.getByText('实习僧 · 只读')).toBeTruthy()
+    expect(screen.queryByText(/只读/)).toBeNull()
+    expect(screen.getByText('这个平台不能在这里回复，请在原平台查看沟通。')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '确认发送' })).toBeNull()
     expect(screen.queryByRole('button', { name: '我已手动回复' })).toBeNull()
     expect(screen.queryByRole('button', { name: '重试生成简历' })).toBeNull()
@@ -193,6 +194,67 @@ describe('OutreachPage', () => {
       '_blank',
       'noopener,noreferrer',
     )
+  })
+
+  it('shows shixiseng progress, checks on demand and marks news as seen', async () => {
+    const progress = {
+      platform: 'shixiseng',
+      items: [
+        {
+          source_job_id: 'inn_1', job_id: 'shixiseng:inn_1', title: '数据实习生', company: '澄明科技', city: '上海',
+          status: 'notify', status_label: '通知面试', detail: '面试时间 12月25日 14:00',
+          applied_at: '2026-12-20T09:00:00', updated_at: '2026-12-22T09:00:00', unseen: true,
+        },
+        {
+          source_job_id: 'inn_2', job_id: null, title: '运营实习生', company: '远山文化', city: '杭州',
+          status: 'delivered', status_label: '投递成功', detail: '',
+          applied_at: '2026-12-21T09:00:00', updated_at: '2026-12-21T09:00:00', unseen: false,
+        },
+      ],
+      unseen_count: 1, new_messages: 2, unread_messages: 100, checked_at: '2026-12-22T09:00:00', error: null as string | null,
+    }
+    const seen = { ...progress, items: progress.items.map(item => ({ ...item, unseen: false })), unseen_count: 0, new_messages: 0 }
+    let current: typeof progress = progress
+    let checkFails = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/applications/check' && init?.method === 'POST') {
+        if (!checkFails) return jsonResponse({ ...current, news_count: 0 })
+        current = { ...current, error: '实习僧需要重新登录' }
+        return jsonResponse({ error: '实习僧需要重新登录', code: 'login_required' }, 409)
+      }
+      if (url === '/api/applications/seen' && init?.method === 'POST') {
+        current = seen
+        return jsonResponse(seen)
+      }
+      if (url === '/api/applications') return jsonResponse(current)
+      return jsonResponse({ items: [], total: 0, limit: 20, offset: 0 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderOutreach('/outreach?category=applications')
+    expect(await screen.findByText('数据实习生')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /实习僧投递进度/ }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('false')
+    expect(screen.getByText('通知面试')).toBeTruthy()
+    expect(screen.getByText('面试时间 12月25日 14:00')).toBeTruthy()
+    expect(screen.getAllByLabelText('有新进展')).toHaveLength(1)
+    expect(screen.getByText(/99\+ 条未读消息/)).toBeTruthy()
+    // 历史记录在这个标签下不需要，不应请求
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/history?'))).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: '全部标为已读' }))
+    await waitFor(() => expect(screen.queryByLabelText('有新进展')).toBeNull())
+    expect(screen.queryByRole('button', { name: '全部标为已读' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '立即检查' }))
+    expect(await screen.findByText('已检查，没有新进展')).toBeTruthy()
+
+    checkFails = true
+    fireEvent.click(await screen.findByRole('button', { name: '立即检查' }))
+    expect(await screen.findByText('上次检查没有成功：实习僧需要重新登录')).toBeTruthy()
+    // 失败时保留上次读到的记录
+    expect(screen.getByText('数据实习生')).toBeTruthy()
   })
 
   function stubPendingReply(reply: () => Response, resolved = false) {

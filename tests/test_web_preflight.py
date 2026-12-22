@@ -184,7 +184,7 @@ class BrowserPreflightTests(unittest.TestCase):
 
 		platform_check = next(check for check in checks if check["id"] == "full_flow_platform")
 		self.assertEqual(platform_check["status"], "pass")
-		self.assertIn("执行顺序：boss", platform_check["detail"])
+		self.assertIn("执行顺序：BOSS 直聘", platform_check["detail"])
 		self.assertIn("只有支持投递的平台", platform_check["detail"])
 
 	@patch("careerflow.web.preflight.run_browser_diagnostics")

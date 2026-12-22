@@ -11,7 +11,7 @@ from uuid import uuid4
 from bottle import HTTPResponse, request, response
 
 from careerflow.clock import Clock
-from careerflow.collection.capabilities import PLATFORM_LABELS, platform_supports
+from careerflow.collection.capabilities import DIRECT_APPLY_PLATFORMS, PLATFORM_LABELS, platform_supports
 from careerflow.collection.orchestrator import normalize_collection_options
 from careerflow.collection_run_store import (
     boss_resume_options,
@@ -80,7 +80,7 @@ class WorkbenchRoutes:
                     "needs_resume": [
                         self._serialize_job(job)
                         for job in get_jobs_needing_resume(db)
-                        if platform_supports(str(job.get("source_platform") or "boss"), "deliver")
+                        if platform_supports(str(job.get("source_platform") or "boss"), "chat")
                     ],
                     "send_quota": {
                         "daily_limit": daily_limit,
@@ -444,7 +444,7 @@ class WorkbenchRoutes:
                 if collection_only:
                     return self._json_response(
                         {
-                            "error": "智联、前程无忧、猎聘和实习僧当前只支持单独采集，不能进入发送全流程",
+                            "error": "智联、前程无忧和猎聘当前只支持单独采集，不能进入发送全流程",
                             "collection_only_platforms": collection_only,
                         },
                         400,
@@ -537,7 +537,7 @@ class WorkbenchRoutes:
             config = self._task_config({"_workbench_job_ids": job_ids})
             if direct_send:
                 config["_workbench_skip_greeting"] = True
-            else:
+            elif set(job_ids) - self._direct_apply_job_ids(job_ids):
                 from careerflow.ai.greeter import greeting_config_error
 
                 if error := greeting_config_error(config):
@@ -643,6 +643,7 @@ class WorkbenchRoutes:
                 if direct_send
                 and str(row["status"] or "") in allowed_statuses
                 and not str(row["greeting"] or "").strip()
+                and row["source_platform"] not in DIRECT_APPLY_PLATFORMS
             }
             not_ready_ids = {
                 str(row["id"])

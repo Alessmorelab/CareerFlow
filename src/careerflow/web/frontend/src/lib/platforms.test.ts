@@ -12,22 +12,26 @@ import {
   isSupportedPlatform,
   platformSupportsAutoDeliver,
   platformSupportsAutoResume,
+  platformSupportsChat,
   platformSupportsManualSent,
+  platformUsesGreetings,
   safePlatformUrl,
 } from './platforms'
 
 describe('platforms registry & shixiseng contract', () => {
-  it('registers shixiseng as a supported readonly platform with manual_sent capability only', () => {
+  it('registers shixiseng as a platform that applies directly, without greetings or chat', () => {
     expect(SUPPORTED_PLATFORMS).toContain('shixiseng')
     expect(isSupportedPlatform('shixiseng')).toBe(true)
     expect(PLATFORM_LABELS.shixiseng).toBe('实习僧')
     expect(PLATFORM_SHORT_LABELS.shixiseng).toBe('实习僧')
     expect(getPlatformLabel('shixiseng')).toBe('实习僧')
     expect(getPlatformShortLabel('shixiseng')).toBe('实习僧')
-    expect(PLATFORM_META.shixiseng.readonly).toBe(true)
-    expect(isReadonlyPlatform('shixiseng')).toBe(true)
+    expect(PLATFORM_META.shixiseng.readonly).toBe(false)
+    expect(isReadonlyPlatform('shixiseng')).toBe(false)
     expect(platformSupportsManualSent('shixiseng')).toBe(true)
-    expect(platformSupportsAutoDeliver('shixiseng')).toBe(false)
+    expect(platformSupportsAutoDeliver('shixiseng')).toBe(true)
+    expect(platformUsesGreetings('shixiseng')).toBe(false)
+    expect(platformSupportsChat('shixiseng')).toBe(false)
     expect(platformSupportsAutoResume('shixiseng')).toBe(false)
     expect(getPlatformBadgeClassName('shixiseng')).toContain('bg-info-soft')
     expect(PLATFORM_FILTER_OPTIONS).toContainEqual({ value: 'shixiseng', label: '实习僧' })
@@ -38,12 +42,16 @@ describe('platforms registry & shixiseng contract', () => {
     expect(platformSupportsAutoDeliver('boss')).toBe(true)
     expect(platformSupportsAutoResume('boss')).toBe(true)
     expect(platformSupportsManualSent('boss')).toBe(false)
+    expect(platformUsesGreetings('boss')).toBe(true)
+    expect(platformSupportsChat('boss')).toBe(true)
 
-    for (const id of ['zhilian', '51job', 'liepin', 'shixiseng'] as const) {
+    for (const id of ['zhilian', '51job', 'liepin'] as const) {
       expect(isReadonlyPlatform(id)).toBe(true)
       expect(platformSupportsManualSent(id)).toBe(true)
       expect(platformSupportsAutoDeliver(id)).toBe(false)
       expect(platformSupportsAutoResume(id)).toBe(false)
+      expect(platformUsesGreetings(id)).toBe(true)
+      expect(platformSupportsChat(id)).toBe(false)
     }
   })
 

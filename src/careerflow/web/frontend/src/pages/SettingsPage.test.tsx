@@ -312,12 +312,17 @@ describe('SettingsPage', () => {
     fireEvent.click(within(shixisengGroup).getByLabelText('上海'))
     fireEvent.click(within(shixisengGroup).getByLabelText('移除上海'))
     fireEvent.click(within(shixisengGroup).getByLabelText('上海'))
+    fireEvent.change(screen.getByLabelText('实习僧筛选：每周到岗'), { target: { value: '3天' } })
+    fireEvent.change(screen.getByLabelText('实习僧筛选：学历要求'), { target: { value: '本科' } })
+    fireEvent.change(screen.getByLabelText('实习僧投递：到岗时间'), { target: { value: '1周内' } })
     fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
 
     await waitFor(() => {
       expect(savedConfig.platforms?.shixiseng?.enabled).toBe(true)
       expect(savedConfig.platforms?.shixiseng?.search?.cities).toEqual(['北京', '上海'])
       expect(savedConfig.platforms?.shixiseng?.search?.city_codes).toEqual({})
+      expect(savedConfig.platforms?.shixiseng?.search?.filters).toEqual({ days: '3天', degree: '本科' })
+      expect(savedConfig.platforms?.shixiseng?.apply).toEqual({ report_time: '1周内' })
       expect(savedConfig.collection?.default_order).toContain('shixiseng')
     })
 
@@ -327,6 +332,8 @@ describe('SettingsPage', () => {
     const reloadedGroup = await screen.findByRole('group', { name: '实习僧搜索城市' })
     expect(within(reloadedGroup).getByLabelText('移除上海')).toBeTruthy()
     expect(within(reloadedGroup).getByLabelText('移除北京')).toBeTruthy()
+    expect((screen.getByLabelText('实习僧筛选：每周到岗') as HTMLSelectElement).value).toBe('3天')
+    expect((screen.getByLabelText('实习僧投递：每周出勤') as HTMLSelectElement).value).toBe('')
     fireEvent.click(within(reloadedGroup).getByRole('button', { name: '不限（全国）' }))
     expect(within(reloadedGroup).queryByLabelText('移除北京')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '保存配置' }))

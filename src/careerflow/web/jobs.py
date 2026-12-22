@@ -385,8 +385,8 @@ class JobRoutes:
                 ).fetchone()
                 if not row:
                     return self._json_response({"error": "岗位不存在或已进入回收站"}, 404)
-                if not platform_supports(str(row["source_platform"] or "boss"), "deliver"):
-                    return self._json_response({"error": "该岗位来源平台当前不支持投递或简历发送链路"}, 403)
+                if not platform_supports(str(row["source_platform"] or "boss"), "chat"):
+                    return self._json_response({"error": "该岗位来源平台当前不支持简历发送链路"}, 403)
                 if row["status"] == "resume_sent":
                     return self._json_response({"success": True, "already_resolved": True})
                 if row["status"] != "needs_resume":

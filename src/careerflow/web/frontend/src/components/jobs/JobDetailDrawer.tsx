@@ -22,6 +22,8 @@ import {
   getPlatformLabel,
   isReadonlyPlatform,
   platformSupportsAutoResume,
+  platformSupportsManualSent,
+  platformUsesGreetings,
   safePlatformUrl,
 } from '@/lib/platforms'
 import { getStatusLabel } from '@/lib/status'
@@ -146,6 +148,7 @@ export function JobDetailDrawer({
   const platform = currentJob.source_platform || 'boss'
   const isExternalPlatform = isReadonlyPlatform(platform)
   const canAutoResume = platformSupportsAutoResume(platform)
+  const usesGreetings = platformUsesGreetings(platform)
   const alreadySent = ['sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent'].includes(
     currentJob.status,
   )
@@ -376,7 +379,7 @@ export function JobDetailDrawer({
                 {isExternalPlatform ? '前往原平台投递' : '查看原岗位页'}
               </a>
             )}
-            {isExternalPlatform && onMarkManuallySent && (
+            {platformSupportsManualSent(platform) && onMarkManuallySent && (
               <Button
                 type="button"
                 size="sm"
@@ -446,7 +449,7 @@ export function JobDetailDrawer({
           </section>
 
           {/* Greeting Review & Edit */}
-          <section className="border-t border-card-border pt-6" aria-label="招呼语">
+          {usesGreetings && <section className="border-t border-card-border pt-6" aria-label="招呼语">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-[17px] font-semibold leading-6 text-foreground">招呼语</h3>
               <div className="flex items-center gap-2">
@@ -516,7 +519,7 @@ export function JobDetailDrawer({
                 {greeting || '尚未生成招呼语'}
               </p>
             )}
-          </section>
+          </section>}
 
           {/* Tailored Resume Generate, Edit, Preview & Download */}
           <section className="border-t border-card-border pt-6" aria-label="定制简历">
@@ -642,6 +645,12 @@ export function JobDetailDrawer({
             {isExternalPlatform && (
               <p className="mt-2 text-xs text-muted">
                 {getPlatformLabel(platform)}支持本地一键生成与编辑定制简历；下载 PDF 后前往原平台上传投递即可。
+              </p>
+            )}
+            {!usesGreetings && (
+              <p className="mt-2 text-xs text-muted">
+                {getPlatformLabel(platform)}投递用的是你存在{getPlatformLabel(platform)}上的简历。想用这份定制简历，请先下载 PDF，在
+                {getPlatformLabel(platform)}上传并选中它。
               </p>
             )}
             {generatingResume && (

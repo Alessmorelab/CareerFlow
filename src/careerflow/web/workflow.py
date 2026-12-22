@@ -6,7 +6,10 @@ from pathlib import Path
 from threading import Event, Lock
 
 from careerflow.ai.credentials import get_ai_api_key
+from careerflow.application_store import STATUS_LABELS, record_check_error
 from careerflow.browser.ownership import browser_released
+from careerflow.collection.base import CollectionError
+from careerflow.collection.capabilities import DIRECT_APPLY_PLATFORMS
 from careerflow.collection.orchestrator import CollectionOrchestrator, normalize_collection_options
 from careerflow.config import DEFAULT_SCORE_THRESHOLD
 from careerflow.db import (
@@ -24,6 +27,27 @@ from careerflow.web.tasks import (
     WorkbenchTask,
     wait_for_initial_monitor_cooldown,
 )
+
+
+DELIVERY_STOP_LABELS = {
+    "captcha": "验证码",
+    "rate_limit": "频率限制",
+    "blocked": "账号或请求被拦截",
+    "consecutive_errors": "连续错误过多",
+}
+APPLICATION_STOP_LABELS = {
+    "stopped": "任务已停止",
+    "outside_window": "当前不在发送时间窗口内",
+    "day_off": "今天是随机休息日",
+    "daily_limit": "今日投递额度已用完",
+    "login_required": "请先在 CareerFlow 连接的 Chrome 里登录实习僧",
+    "browser_disconnected": "没有连接到 Chrome",
+    "persistent_risk_lock": "平台风险冷却尚未结束",
+    "daily_platform_page_limit": "今日页面访问额度已用完",
+    **DELIVERY_STOP_LABELS,
+}
+# Opening the application list more often than this would not bring news any sooner.
+APPLICATION_CHECK_INTERVAL_SECONDS = 30 * 60
 
 
 class WorkflowService:
@@ -53,18 +77,19 @@ class WorkflowService:
             messages.append("请先在配置页上传 .md、.docx 或 .pdf 简历。")
 
         if mode == "full":
+            from careerflow.ai.greeter import greeting_config_error
+
+            uses_greetings = True
             try:
                 full_options = normalize_collection_options(config, options)
             except ValueError as exc:
                 messages.append(str(exc))
             else:
-                if not full_options.get("platform_order"):
+                order = full_options.get("platform_order")
+                if not order:
                     messages.append("运行全流程至少需要选择一个采集平台。")
-
-        if mode == "full":
-            from careerflow.ai.greeter import greeting_config_error
-
-            if error := greeting_config_error(config):
+                uses_greetings = not order or any(platform not in DIRECT_APPLY_PLATFORMS for platform in order)
+            if uses_greetings and (error := greeting_config_error(config)):
                 messages.append(error)
         if mode in {"full", "rescore"} and not get_ai_api_key(config):
             messages.append("请先在配置页填写当前 AI 服务的 API Key，或设置对应的标准环境变量。")
@@ -388,6 +413,8 @@ class WorkflowService:
                     cancelled = wait_for_initial_monitor_cooldown(task, config, self._log)
                 if cancelled or task.stop_requested.is_set():
                     return
+            platforms = self._monitored_platforms(config)
+            applications_checked_at = None
             while not task.stop_requested.is_set():
                 for batch in self._take_monitor_deliveries(task):
                     deliver_config = dict(config)
@@ -401,7 +428,7 @@ class WorkflowService:
                 task.context["monitor_delivering"] = False
                 task.report("monitoring")
                 self._log(task, "执行一轮监测")
-                summary = monitor_and_send_resumes(monitor_config)
+                summary = monitor_and_send_resumes(monitor_config) if "boss" in platforms else {}
                 if task.stop_requested.is_set():
                     return
                 stop_reason = summary.get("stop_reason")
@@ -421,6 +448,17 @@ class WorkflowService:
                     return
                 if summary.get("outside_window"):
                     self._log(task, "当前不在发送时间窗口内：本轮只检查回复，没有发送消息")
+                # A delivery made while monitoring can add 实习僧 to the platforms to watch.
+                platforms = self._monitored_platforms(config)
+                now = time.monotonic()
+                if "shixiseng" in platforms and (
+                    applications_checked_at is None
+                    or now - applications_checked_at >= APPLICATION_CHECK_INTERVAL_SECONDS
+                ):
+                    applications_checked_at = now
+                    self._check_applications(task, monitor_config)
+                    if task.stop_requested.is_set():
+                        return
                 self._log(task, f"本轮监测完成，{interval_min:g} 分钟后再次检查")
                 with browser_released(task.stop_requested):
                     wakeup_event.wait(interval_sec)
@@ -432,6 +470,54 @@ class WorkflowService:
             task.context["monitoring"] = False
             task.context.pop("monitor_wakeup_event", None)
             task.context.pop("monitor_queue_lock", None)
+
+    def _monitored_platforms(self, config: dict) -> set[str]:
+        """Watch the platforms the user has enabled or has already applied on."""
+        settings = config.get("platforms") if isinstance(config.get("platforms"), dict) else {}
+        db = self._get_web_db()
+        try:
+            applied = {
+                str(row[0]) for row in db.execute(
+                    "SELECT DISTINCT COALESCE(NULLIF(source_platform, ''), 'boss') FROM jobs WHERE deleted_at IS NULL "
+                    "AND status IN ('sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent') "
+                    "UNION SELECT DISTINCT platform FROM platform_applications"
+                )
+            }
+        finally:
+            db.close()
+        return {
+            platform for platform in ("boss", "shixiseng")
+            if platform in applied or (settings.get(platform) or {}).get("enabled", platform == "boss")
+        }
+
+    def _check_applications(self, task: WorkbenchTask, config: dict) -> None:
+        """Read the 实习僧 application list; trouble there must not end the BOSS monitoring."""
+        from careerflow.executor.shixiseng import check_applications
+
+        try:
+            result = check_applications(config, db_path=self.db_path)
+        except CollectionError as exc:
+            self._save_application_error("shixiseng", exc.message)
+            self._log(task, f"没有更新实习僧投递进度：{exc.message}")
+            return
+        if result["status"] != "completed":
+            return
+        for row in result["news"]:
+            label = STATUS_LABELS[row["status"]]
+            self._log(task, f"实习僧有新进展：{row['company']}｜{row['title']}：{label}")
+        unread = result["unread_messages"]
+        self._log(
+            task,
+            f"实习僧投递进度已更新：共 {result['total']} 条记录，{len(result['news'])} 条有新进展"
+            + (f"，{unread} 条未读消息" if unread else ""),
+        )
+
+    def _save_application_error(self, platform: str, message: str) -> None:
+        db = self._get_web_db()
+        try:
+            record_check_error(db, platform, message)
+        finally:
+            db.close()
 
     def _execute_full(self, task: WorkbenchTask, config: dict) -> None:
         # Codex 审计 P1：ready 草稿只代表"生成过文案"，不代表"确认过投递"。
@@ -674,9 +760,7 @@ class WorkflowService:
         return config
 
     def _execute_deliver_batch(self, task: WorkbenchTask, config: dict) -> None:
-        from careerflow.ai.greeter import generate_greetings
-        from careerflow.executor.sender import send_greetings
-
+        """Send what the user confirmed: greetings on BOSS first, then plain applications."""
         config = self._refresh_greeting_settings(config)
         config["_workbench_stop_event"] = task.stop_requested
         config["_workbench_log"] = lambda message: self._log(task, message)
@@ -687,6 +771,81 @@ class WorkflowService:
         config["_workbench_delivery_progress"] = lambda current, total: task.report(
             "delivering", current=current, total=total
         )
+        selected_job_ids = [str(job_id) for job_id in config.get("_workbench_job_ids", []) if str(job_id)]
+        direct_ids = self._direct_apply_job_ids(selected_job_ids)
+        greeting_ids = [job_id for job_id in selected_job_ids if job_id not in direct_ids]
+        reports: list[dict] = []
+        if greeting_ids or not direct_ids:
+            self._send_greeting_batch(task, {**config, "_workbench_job_ids": greeting_ids}, reports)
+        if direct_ids and not task.stop_requested.is_set():
+            self._submit_application_batch(
+                task, {**config, "_workbench_job_ids": [job_id for job_id in selected_job_ids if job_id in direct_ids]},
+                reports,
+            )
+
+    def _direct_apply_job_ids(self, job_ids: list[str]) -> set[str]:
+        """Return the jobs whose platform takes an application without a greeting."""
+        if not job_ids:
+            return set()
+        db = self._get_web_db()
+        try:
+            placeholders = ",".join("?" for _ in job_ids)
+            rows = db.execute(f"SELECT id, source_platform FROM jobs WHERE id IN ({placeholders})", job_ids).fetchall()
+        finally:
+            db.close()
+        return {str(row["id"]) for row in rows if row["source_platform"] in DIRECT_APPLY_PLATFORMS}
+
+    def _report_delivery(self, task: WorkbenchTask, reports: list[dict]) -> None:
+        """Publish the totals of this batch. Quotas are per platform; the last one counts."""
+        def total(key):
+            return sum(int(report.get(key, 0) or 0) for report in reports)
+
+        last = reports[-1]
+        task.report(
+            "delivering",
+            current=total("sent_count") + total("failed_count"),
+            metrics={
+                "send_requested": total("requested_count"),
+                "send_success": total("sent_count"),
+                "send_failed": total("failed_count"),
+                "send_deferred": total("deferred_count"),
+                "send_quota_deferred": total("quota_deferred_count"),
+                "send_already_today": int(last.get("already_sent", 0) or 0),
+                "send_daily_limit": int(last.get("daily_limit", 0) or 0),
+                "send_remaining_quota": int(last.get("remaining_quota", 0) or 0),
+            },
+        )
+
+    def _finish_delivery(self, task: WorkbenchTask, stop_reason) -> None:
+        """Keep the reason a batch ended early and fail the task when continuing is unsafe."""
+        if stop_reason:
+            task.stop_reason = str(stop_reason)
+        if stop_reason in DELIVERY_STOP_LABELS:
+            raise RuntimeError(f"发送已安全暂停：检测到{DELIVERY_STOP_LABELS[stop_reason]}")
+
+    def _submit_application_batch(self, task: WorkbenchTask, config: dict, reports: list[dict]) -> None:
+        from careerflow.executor.shixiseng import submit_applications
+
+        count = len(config["_workbench_job_ids"])
+        task.report("delivering", total=count + sum(int(report.get("requested_count", 0) or 0) for report in reports))
+        self._log(task, f"投递 {count} 个实习僧岗位（使用实习僧上的简历，不发送招呼语）")
+        report = submit_applications(config, db_path=self.db_path)
+        reports.append(report)
+        self._report_delivery(task, reports)
+        self._log(
+            task,
+            f"实习僧投递结果：成功 {report['sent_count']}，未成功 {report['failed_count']}，"
+            f"未执行 {report['deferred_count']}（共 {count}）",
+        )
+        if report["deferred_count"]:
+            reason = APPLICATION_STOP_LABELS.get(str(report["stop_reason"]), "本轮没有执行")
+            self._log(task, f"{report['deferred_count']} 个岗位未投递（{reason}），仍在待确认列表，可以再次确认投递")
+        self._finish_delivery(task, report["stop_reason"])
+
+    def _send_greeting_batch(self, task: WorkbenchTask, config: dict, reports: list[dict]) -> None:
+        from careerflow.ai.greeter import generate_greetings
+        from careerflow.executor.sender import send_greetings
+
         selected_job_ids = [str(job_id) for job_id in config.get("_workbench_job_ids", []) if str(job_id)]
         if not config.get("_workbench_skip_greeting"):
             task.report("greeting", total=len(selected_job_ids))
@@ -725,20 +884,11 @@ class WorkflowService:
             deferred_count,
         )
         paused_count = max(deferred_count - quota_deferred_count, 0)
-        task.report(
-            "delivering",
-            current=sent_count + failed_count,
-            metrics={
-                "send_requested": int(report.get("requested_count", len(selected_job_ids)) or 0),
-                "send_success": int(report.get("sent_count", sent_count) or 0),
-                "send_failed": failed_count,
-                "send_deferred": deferred_count,
-                "send_quota_deferred": quota_deferred_count,
-                "send_already_today": int(report.get("already_sent", 0) or 0),
-                "send_daily_limit": int(report.get("daily_limit", 0) or 0),
-                "send_remaining_quota": int(report.get("remaining_quota", 0) or 0),
-            },
-        )
+        reports.append({
+            "requested_count": len(selected_job_ids), "sent_count": sent_count, **report,
+            "quota_deferred_count": quota_deferred_count,
+        })
+        self._report_delivery(task, reports)
         total_count = len(selected_job_ids) or sent_count + failed_count + deferred_count
         self._log(
             task,
@@ -751,17 +901,7 @@ class WorkflowService:
         if paused_count:
             self._log(task, f"{paused_count} 个岗位本轮未执行，已保留在“待发送招呼语”")
 
-        stop_reason = report.get("stop_reason")
-        if stop_reason:
-            task.stop_reason = str(stop_reason)
-        if stop_reason in {"captcha", "rate_limit", "blocked", "consecutive_errors"}:
-            reason_labels = {
-                "captcha": "验证码",
-                "rate_limit": "频率限制",
-                "blocked": "账号或请求被拦截",
-                "consecutive_errors": "连续错误过多",
-            }
-            raise RuntimeError(f"发送已安全暂停：检测到{reason_labels[stop_reason]}")
+        self._finish_delivery(task, report.get("stop_reason"))
 
     def _execute_greet(self, task: WorkbenchTask, config: dict) -> None:
         task.report("greeting")

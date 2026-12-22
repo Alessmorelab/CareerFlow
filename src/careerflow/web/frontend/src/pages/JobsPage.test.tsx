@@ -187,7 +187,7 @@ describe('JobsPage', () => {
     meta.remove()
   })
 
-  it('supports shixiseng filtering, badge display, manual_sent action, and blocks auto-delivery & auto-resume actions', async () => {
+  it('supports shixiseng filtering, confirmed direct delivery and manual_sent, without greeting or resume sending', async () => {
     const shixisengJob = {
       id: 'job-sxs-1',
       source_platform: 'shixiseng',
@@ -237,6 +237,9 @@ describe('JobsPage', () => {
       if (url === '/api/jobs/manual-sent' && init?.method === 'POST') {
         return jsonResponse({ affected_count: 1 })
       }
+      if (url === '/api/workbench/deliver' && init?.method === 'POST') {
+        return jsonResponse({ queued_count: 1 })
+      }
       if (url === '/api/workbench') {
         return jsonResponse({
           funnel: {},
@@ -257,17 +260,25 @@ describe('JobsPage', () => {
 
     renderJobs('/jobs?platform=shixiseng')
     expect(await screen.findByText('AI 工程实习生')).toBeTruthy()
-    expect(screen.getAllByText('实习僧（只读）').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('实习僧', { selector: 'td span' }).length).toBeGreaterThanOrEqual(2)
 
     // Verify search request carried shixiseng platform filter
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes('/api/jobs/search') && String(url).includes('platform=shixiseng')),
     ).toBe(true)
 
-    // Selecting a shixiseng job disables auto-delivery button
+    // Delivery needs a confirmation that says which resume goes out
     fireEvent.click(screen.getByLabelText('选择 青藤实验室 AI 工程实习生'))
-    const deliverBtn = screen.getByRole('button', { name: '投递所选（BOSS）' }) as HTMLButtonElement
-    expect(deliverBtn.disabled).toBe(true)
+    const deliverCalls = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url) === '/api/workbench/deliver')
+    fireEvent.click(screen.getByRole('button', { name: '投递所选' }))
+    const deliverDialog = screen.getByRole('alertdialog')
+    expect(deliverDialog.textContent).toContain('1 个实习僧岗位会直接投出你存在实习僧上的简历')
+    expect(deliverDialog.textContent).not.toContain('招呼语')
+    expect(deliverCalls()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '确认投递' }))
+    await waitFor(() => expect(deliverCalls()).toHaveLength(1))
+    expect(JSON.parse(String(deliverCalls()[0][1]?.body))).toEqual({ job_ids: ['job-sxs-2'] })
 
     // Row action allows manual_sent
     fireEvent.click(screen.getByRole('button', { name: '标记已投' }))
@@ -287,8 +298,9 @@ describe('JobsPage', () => {
     // Detail drawer for shixiseng job shows safe shixiseng link and hides auto-resume send button
     const detailButtons = screen.getAllByRole('button', { name: '详情' })
     fireEvent.click(detailButtons[1])
-    expect(await screen.findByText('实习僧 · 只读采集')).toBeTruthy()
-    const externalLink = screen.getByRole('link', { name: '前往原平台投递' }) as HTMLAnchorElement
+    const externalLink = (await screen.findByRole('link', { name: '查看原岗位页' })) as HTMLAnchorElement
+    expect(screen.queryByRole('region', { name: '招呼语' })).toBeNull()
+    expect(screen.getByText(/投递用的是你存在实习僧上的简历/)).toBeTruthy()
     expect(externalLink.href).toBe('https://www.shixiseng.com/intern/inn_998877')
     expect(screen.queryByRole('button', { name: '标记已发送' })).toBeNull()
   })

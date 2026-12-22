@@ -20,12 +20,13 @@ it('filters jobs by 实习僧 using the backend platform id', () => {
   expect(onChange).toHaveBeenCalledWith({ ...EMPTY_JOB_FILTERS, sourcePlatform: ['shixiseng'] })
 })
 
-it('displays the read-only source on an internship row', () => {
+it('shows an internship row as a deliverable source', () => {
   const job = { id: 'shixiseng:intern1', source_platform: 'shixiseng', title: '数据实习生',
     company: '示例公司', status: 'new', city: '上海', education: '本科' } as unknown as Job
   render(<JobsTable jobs={[job]} page={1} pageSize={10} total={1} onPageChange={vi.fn()}
     selectedIds={[]} onToggleSelected={vi.fn()} sortBy="created_at" sortOrder="desc" onSortChange={vi.fn()} />)
-  expect(screen.getByText(/实习僧.*只读/)).toBeTruthy()
+  expect(screen.getByText('实习僧')).toBeTruthy()
+  expect(screen.queryByText(/只读/)).toBeNull()
 })
 
 it('submits only the checked internship platform with its own search settings', async () => {
@@ -38,7 +39,7 @@ it('submits only the checked internship platform with its own search settings', 
   const start = vi.fn(async () => ({ ok: true }))
   render(<CollectJobsDialog open activeTask={null} onClose={vi.fn()} onStart={start} />)
   await waitFor(() => expect((screen.getByLabelText('BOSS 直聘') as HTMLInputElement).checked).toBe(false))
-  const checkbox = screen.getByRole('checkbox', { name: '实习僧 只读采集' }) as HTMLInputElement
+  const checkbox = screen.getByRole('checkbox', { name: '实习僧' }) as HTMLInputElement
   expect(checkbox.checked).toBe(false)
   fireEvent.click(checkbox)
   expect(checkbox.checked).toBe(true)

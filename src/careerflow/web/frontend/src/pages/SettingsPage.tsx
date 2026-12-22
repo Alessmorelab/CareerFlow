@@ -38,6 +38,7 @@ import {
   isSupportedPlatform,
   type PlatformId,
 } from '@/lib/platforms'
+import { SHIXISENG_APPLY_FIELDS, SHIXISENG_FILTERS } from '@/lib/shixiseng'
 import { confirmAction, toast } from '@/store/useAppStore'
 
 const AI_SERVICES = {
@@ -754,7 +755,7 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-[13px] leading-6 text-muted">
-              BOSS 直聘支持完整采集、评分、人工确认低频投递与回复监测；智联招聘、前程无忧（51job）、猎聘仅支持只读采集、AI 评分、招呼语生成与人工标记已投，实习僧不生成招呼语；这些平台都不会自动发送或监听。
+              BOSS 直聘和实习僧支持采集、评分、你确认后逐个投递，以及查看进展：BOSS 发招呼语并监测回复，实习僧直接投你存在网站上的简历并读取投递进度。智联招聘、前程无忧（51job）、猎聘只支持采集、评分、生成招呼语和人工标记已投，不会自动发送。
             </p>
 
             {SUPPORTED_PLATFORMS.map(platform => {
@@ -895,6 +896,63 @@ export default function SettingsPage() {
                           </Select>
                         </Field>
                       </div>
+
+                      {platform === 'shixiseng' && (
+                        <>
+                          <div className="space-y-3 rounded-xl border border-card-border bg-card p-3.5">
+                            <p className="text-sm font-medium text-foreground">实习僧搜索筛选（可选）</p>
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                              {SHIXISENG_FILTERS.map(filter => (
+                                <Field key={filter.key} label={filter.label}>
+                                  <Select
+                                    aria-label={`实习僧筛选：${filter.label}`}
+                                    value={search.filters?.[filter.key] || ''}
+                                    onChange={event =>
+                                      updatePlatformSearch('shixiseng', `filters.${filter.key}`, event.target.value)
+                                    }
+                                  >
+                                    <option value="">不限</option>
+                                    {filter.options.map(option => (
+                                      <option key={option} value={option}>
+                                        {option}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                </Field>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="space-y-3 rounded-xl border border-card-border bg-card p-3.5">
+                            <div>
+                              <p className="text-sm font-medium text-foreground">投递时填写的信息</p>
+                              <p className="mt-0.5 text-xs text-muted">
+                                实习僧投递窗口会问这三项。选“沿用网站”时，用你上次在实习僧填的内容。
+                              </p>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-3">
+                              {SHIXISENG_APPLY_FIELDS.map(field => (
+                                <Field key={field.key} label={field.label}>
+                                  <Select
+                                    aria-label={`实习僧投递：${field.label}`}
+                                    value={config.platforms?.shixiseng?.apply?.[field.key] || ''}
+                                    onChange={event =>
+                                      updateConfig(`platforms.shixiseng.apply.${field.key}`, event.target.value)
+                                    }
+                                  >
+                                    <option value="">沿用网站</option>
+                                    {field.options.map(option => (
+                                      <option key={option} value={option}>
+                                        {option}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                </Field>
+                              ))}
+                            </div>
+                          </div>
+                        </>
+                      )}
 
                       {platform === 'boss' && (
                         <>

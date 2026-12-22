@@ -16,6 +16,7 @@ from careerflow.db import get_db, recompute_outsourcing
 from careerflow.outsourcing import load_rules, rules_version
 from careerflow.scoring_run_store import mark_orphaned_scoring_runs_paused
 from careerflow.web.agent import AgentRoutes
+from careerflow.web.applications import ApplicationRoutes
 from careerflow.web.city_routes import CityRoutes
 from careerflow.web.common import CommonServices
 from careerflow.web.dashboard import DashboardRoutes
@@ -35,7 +36,7 @@ from careerflow.web.workflow import WorkflowService
 FRONTEND_DIR = Path(__file__).parent / "frontend" / "dist"
 ROUTE_GROUPS = (
     DashboardRoutes, JobRoutes, HistoryRoutes, WorkbenchRoutes, SettingsRoutes,
-    AgentRoutes, CityRoutes, ResumeRoutes, StaticRoutes,
+    ApplicationRoutes, AgentRoutes, CityRoutes, ResumeRoutes, StaticRoutes,
 )
 
 
@@ -74,7 +75,7 @@ class LocalRequestHandler(WSGIRequestHandler):
 
 class CareerFlowService(
     CommonServices, WorkflowService, DashboardRoutes, JobRoutes, HistoryRoutes,
-    WorkbenchRoutes, SettingsRoutes, AgentRoutes, CityRoutes, ResumeRoutes, StaticRoutes,
+    WorkbenchRoutes, SettingsRoutes, ApplicationRoutes, AgentRoutes, CityRoutes, ResumeRoutes, StaticRoutes,
 ):
     def __init__(self, *, db_path, config_path, data_dir, frontend_dir=FRONTEND_DIR):
         self.db_path = Path(db_path).resolve()

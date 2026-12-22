@@ -210,6 +210,32 @@ export interface WorkbenchData {
   last_task: WorkbenchTask | null
 }
 
+export type ApplicationStatus = 'delivered' | 'checked' | 'undeter' | 'written' | 'notify' | 'reject' | 'employed'
+
+export interface ApplicationProgressItem {
+  source_job_id: string
+  job_id: string | null
+  title: string
+  company: string
+  city: string
+  status: ApplicationStatus
+  status_label: string
+  detail: string
+  applied_at: string | null
+  updated_at: string
+  unseen: boolean
+}
+
+export interface ApplicationProgress {
+  platform: string
+  items: ApplicationProgressItem[]
+  unseen_count: number
+  new_messages: number
+  unread_messages: number | null
+  checked_at: string | null
+  error: string | null
+}
+
 export interface HealthResponse {
   ok: boolean
   status: string

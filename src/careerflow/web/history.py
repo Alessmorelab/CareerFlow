@@ -5,6 +5,7 @@ from contextlib import contextmanager
 
 from bottle import HTTPResponse, request
 
+from careerflow.application_store import count_news
 from careerflow.browser.ownership import BrowserBusyError, browser_execution
 from careerflow.browser.runtime import browser_config_context
 from careerflow.db import (
@@ -76,7 +77,7 @@ class HistoryRoutes:
     def api_history_unresolved_replies_count(self):
         db = self._get_web_db()
         try:
-            return self._json_response({"count": count_unresolved_monitor_items(db)})
+            return self._json_response({"count": count_unresolved_monitor_items(db) + count_news(db)})
         finally:
             db.close()
 

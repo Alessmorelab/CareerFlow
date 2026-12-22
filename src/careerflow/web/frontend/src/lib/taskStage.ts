@@ -140,9 +140,9 @@ export function taskStatusLabel(status: string): string {
 
 export function taskStopReasonLabel(reason?: string | null): string {
   if (!reason) return ''
-  if (reason === 'daily_limit') return '今日发送额度已用完，岗位已保留在“待发送招呼语”；明日额度恢复后再重试。'
-  if (reason === 'outside_window') return '当前不在发送时间窗口内，岗位已保留在“待发送招呼语”。'
-  if (reason === 'day_off') return '今天抽中了随机休息日，全天不发送，岗位已保留在“待发送招呼语”。想今天继续发送，请把“随机休息概率”改为 0。'
+  if (reason === 'daily_limit') return '今日发送额度已用完，没投出去的岗位仍保留在工作台；明日额度恢复后再重试。'
+  if (reason === 'outside_window') return '当前不在发送时间窗口内，没投出去的岗位仍保留在工作台。'
+  if (reason === 'day_off') return '今天抽中了随机休息日，全天不发送，没投出去的岗位仍保留在工作台。想今天继续发送，请把“随机休息概率”改为 0。'
   if (reason === 'stopped') return '任务已按要求停止，尚未处理的岗位仍保留在队列中。'
   return reason
 }

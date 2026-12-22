@@ -8,6 +8,7 @@ import {
   getPlatformBadgeClassName,
   getPlatformShortLabel,
   isReadonlyPlatform,
+  platformSupportsManualSent,
   safePlatformUrl,
 } from '@/lib/platforms'
 import type { Job } from '@/types/careerflow'
@@ -247,7 +248,7 @@ export function JobsTable({
                               原帖
                             </a>
                           )}
-                          {isExternalPlatform && onMarkManuallySent && (
+                          {platformSupportsManualSent(job.source_platform) && onMarkManuallySent && (
                             <button
                               type="button"
                               disabled={alreadySent}

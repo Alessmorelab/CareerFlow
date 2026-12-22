@@ -26,11 +26,13 @@ import { JobDetailDrawer } from '@/components/jobs/JobDetailDrawer'
 import { TaskPipelineCard } from '@/components/workbench/TaskPipelineCard'
 import { GreetingReviewCard } from '@/components/workbench/GreetingReviewCard'
 import { PreflightPanel } from '@/components/workbench/PreflightPanel'
+import { ApplicationNews } from '@/components/applications/ApplicationNews'
 import { useHealth } from '@/hooks/useHealth'
 import { useWorkbenchStream } from '@/hooks/useWorkbenchStream'
 import { CONFIG_SAVED_EVENT } from '@/hooks/useBlockedCompanies'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
+import { describeDelivery } from '@/lib/delivery'
 import { describeGreetTaskOutcome } from '@/lib/greetTask'
 import {
   EMPTY_JOB_FILTERS,
@@ -51,6 +53,7 @@ import {
   platformSupportsAutoDeliver,
   platformSupportsAutoResume,
   platformSupportsManualSent,
+  platformUsesGreetings,
   safePlatformUrl,
   type PlatformId,
 } from '@/lib/platforms'
@@ -74,7 +77,7 @@ type StatsScope = 'today' | 'total'
 const MODES: Array<{ mode: WorkbenchMode; title: string; description: string }> = [
   { mode: 'full', title: '运行全流程', description: '采集、AI 评分与监测，投递前人工确认' },
   { mode: 'collect', title: '单独采集', description: '按平台与关键词搜索并入库岗位' },
-  { mode: 'monitor', title: '单独监测', description: '持续检查已投递岗位的 HR 回复与简历请求' },
+  { mode: 'monitor', title: '单独监测', description: '持续检查 BOSS 的 HR 回复、简历请求和实习僧的投递进度' },
 ]
 
 const KPI_ITEMS = [
@@ -266,6 +269,21 @@ export default function WorkbenchPage() {
       ),
     [actionableSelected, todayJobsById],
   )
+  const greetableSelected = useMemo(
+    () => actionableSelected.filter(id => platformUsesGreetings(todayJobsById.get(id)?.source_platform)),
+    [actionableSelected, todayJobsById],
+  )
+
+  // 列表先隐藏刚确认的岗位；这一批处理完后以服务器为准，没投出去的会重新出现。
+  const delivering = activeTask?.stage === 'greeting' || activeTask?.stage === 'delivering'
+  const wasDeliveringRef = useRef(false)
+  useEffect(() => {
+    if (wasDeliveringRef.current && !delivering) {
+      setConfirmedDeliveryIds(new Set())
+      void refresh()
+    }
+    wasDeliveringRef.current = delivering
+  }, [delivering, refresh])
 
   useEffect(() => {
     setSelected(previous => {
@@ -423,7 +441,7 @@ export default function WorkbenchPage() {
           const hasDeliverable = configuredPlatforms.some(platform => platformSupportsAutoDeliver(platform))
           if (!hasDeliverable) {
             targetMode = 'collect'
-            notice = '当前仅启用了只读采集平台，已自动按「单独采集」模式检查运行环境（全流程仅支持 BOSS 直聘）。'
+            notice = '当前仅启用了只读采集平台，已自动按「单独采集」模式检查运行环境（全流程只支持 BOSS 直聘和实习僧）。'
           }
         }
       } catch {
@@ -433,7 +451,7 @@ export default function WorkbenchPage() {
       const ok = await runPreflight(targetMode)
       if (ok) {
         if (targetMode === 'collect') {
-          toast.success('单独采集预检通过', '当前已按「单独采集」模式检查运行环境，全流程仅支持 BOSS 直聘。')
+          toast.success('单独采集预检通过', '当前已按「单独采集」模式检查运行环境，全流程只支持 BOSS 直聘和实习僧。')
         } else {
           toast.success('全流程预检通过', '环境就绪，可以启动任务。')
         }
@@ -476,7 +494,7 @@ export default function WorkbenchPage() {
     }
     const confirmed = await confirmAction({
       title: `确认投递 ${deliverableIds.length} 个岗位`,
-      description: `确认将所选 ${deliverableIds.length} 个岗位加入投递/打招呼队列吗？发送受每日额度与发送时间窗口限制。`,
+      description: describeDelivery(deliverableIds.map(id => todayJobsById.get(id)), deliverableIds.length),
       confirmText: '确认投递',
     })
     if (!confirmed) return
@@ -583,10 +601,14 @@ export default function WorkbenchPage() {
     ) {
       return
     }
+    const sendJobs = [...pendingGreetingJobs, ...workbench.send_errors].filter(job => ids.includes(job.id))
+    const onlyGreetings = sendJobs.every(job => platformUsesGreetings(job.source_platform))
     const confirmed = await confirmAction({
-      title: `确认发送 ${ids.length} 条招呼语`,
-      description: `确认向所选 ${ids.length} 个岗位发送招呼语吗？发送将立即开始，并受每日额度与发送时间窗口限制。`,
-      confirmText: '立即发送',
+      title: onlyGreetings ? `确认发送 ${ids.length} 条招呼语` : `重新投递 ${ids.length} 个岗位`,
+      description: onlyGreetings
+        ? `确认向所选 ${ids.length} 个岗位发送招呼语吗？发送将立即开始，并受每日额度与发送时间窗口限制。`
+        : describeDelivery(sendJobs, ids.length),
+      confirmText: onlyGreetings ? '立即发送' : '重新投递',
     })
     if (!confirmed) return
     setSendingGreetingIds(prev => new Set([...prev, ...ids]))
@@ -855,11 +877,13 @@ export default function WorkbenchPage() {
         <CollectionSessionsPanel />
       </section>
 
+      <ApplicationNews />
+
       {/* Send Quota Exhausted */}
       {workbench.send_quota?.exhausted && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-warning-soft px-5 py-4 text-warning-strong">
           <div>
-            <h3 className="text-[15px] font-semibold">今天的发送额度用完了</h3>
+            <h3 className="text-[15px] font-semibold">今天的 BOSS 发送额度用完了</h3>
             <p className="mt-0.5 text-xs leading-5">
               今日已发送 {workbench.send_quota.sent}/{workbench.send_quota.daily_limit} 条，剩余岗位已保留在“待发送招呼语”，明日额度恢复后可继续。
             </p>
@@ -1030,7 +1054,7 @@ export default function WorkbenchPage() {
                 发送失败
                 <span className="text-sm font-normal tabular-nums">{workbench.send_errors.length}</span>
               </h2>
-              <p className="mt-0.5 text-sm text-muted">招呼语已经生成，但没发出去。可以重发，或者放弃已经失效的岗位。</p>
+              <p className="mt-0.5 text-sm text-muted">这些岗位没有投出去，原因写在下面。可以重试，或者放弃已经失效的岗位。</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -1079,9 +1103,11 @@ export default function WorkbenchPage() {
                     </div>
                   </div>
                 </div>
-                <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted">
-                  {job.greeting || '招呼语已生成，等待重新发送。'}
-                </p>
+                {platformUsesGreetings(job.source_platform) && (
+                  <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted">
+                    {job.greeting || '招呼语已生成，等待重新发送。'}
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {!isReadonly && (
                     <Button
@@ -1089,7 +1115,7 @@ export default function WorkbenchPage() {
                       disabled={sendingGreetingIds.has(job.id)}
                       onClick={() => void sendReadyGreetings([job.id])}
                     >
-                      {sendingGreetingIds.has(job.id) ? '重试中…' : '重新发送'}
+                      {sendingGreetingIds.has(job.id) ? '重试中…' : platformUsesGreetings(job.source_platform) ? '重新发送' : '重新投递'}
                     </Button>
                   )}
                   <Button variant="secondary" size="sm" onClick={() => void rejectSelectedJobs([job.id])}>
@@ -1176,7 +1202,7 @@ export default function WorkbenchPage() {
               待确认投递
               <span className="text-sm font-normal tabular-nums text-muted">{todayJobs.length}</span>
             </h2>
-            <p className="mt-0.5 text-sm text-muted">勾选想投的岗位，先生成招呼语，或直接确认投递。投递会按频控慢慢发。</p>
+            <p className="mt-0.5 text-sm text-muted">勾选想投的岗位，确认后逐个慢慢投递。BOSS 会先发招呼语，实习僧直接投你存在平台上的简历。</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -1193,12 +1219,15 @@ export default function WorkbenchPage() {
             <Button
               variant="secondary"
               size="sm"
-              disabled={generatingGreetings || greetTaskRunning || !actionableSelected.length}
-              onClick={() => void generateGreetings(actionableSelected)}
+              disabled={generatingGreetings || greetTaskRunning || !greetableSelected.length}
+              title={
+                actionableSelected.length > 0 && !greetableSelected.length ? '实习僧直接投简历，不需要招呼语' : undefined
+              }
+              onClick={() => void generateGreetings(greetableSelected)}
             >
               {generatingGreetings || greetTaskRunning
                 ? '生成中…'
-                : `生成招呼语 (${actionableSelected.length})`}
+                : `生成招呼语 (${greetableSelected.length})`}
             </Button>
             <Button
               variant="secondary"
@@ -1322,7 +1351,7 @@ export default function WorkbenchPage() {
                       <ExternalLink className="mr-1 h-3.5 w-3.5" />
                       原帖
                     </Button>
-                    {isReadonly && (
+                    {platformSupportsManualSent(job.source_platform) && (
                       <Button
                         variant="secondary"
                         size="sm"

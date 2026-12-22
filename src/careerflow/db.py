@@ -9,7 +9,7 @@ from threading import Lock
 from typing import Any
 
 from careerflow.clock import Clock
-from careerflow.collection.capabilities import PLATFORM_LABELS
+from careerflow.collection.capabilities import DIRECT_APPLY_PLATFORMS, PLATFORM_LABELS
 from careerflow.employment import BOSS_INTERNSHIP_CARD
 from careerflow.job_filters import parse_hr_active_days, parse_monthly_salary_k
 from careerflow.job_ids import MAX_JOB_IDS, normalize_job_ids
@@ -24,7 +24,7 @@ from careerflow.outsourcing import (
 )
 
 DB_PATH = Path("data/careerflow.db").resolve()
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _MIGRATION_LOCK = Lock()
 DELETION_PROTECTED_STATUSES = {"sent", "replied", "resume_sent", "needs_resume", "follow_up_sent"}
 GREETING_ALLOWED_STATUSES = {"ready", "approved", "error"}
@@ -251,6 +251,7 @@ def _init_tables(conn: sqlite3.Connection) -> None:
     _init_collection_runs(conn)
     _init_collect_progress(conn)
     _init_score_traces(conn)
+    _init_platform_applications(conn)
 
 
 def migration_applied(conn: sqlite3.Connection, name: str) -> bool:
@@ -1217,15 +1218,15 @@ def get_jobs_ready_to_send(
 
 
 def get_jobs_with_send_errors(conn: sqlite3.Connection) -> list[dict]:
-    """Get jobs where greeting sending failed and can be retried."""
-    rows = conn.execute("""
+    """Get jobs that could not be sent and can be retried."""
+    direct = sorted(DIRECT_APPLY_PLATFORMS)
+    rows = conn.execute(f"""
         SELECT * FROM jobs
         WHERE status = 'error'
           AND deleted_at IS NULL
-          AND greeting IS NOT NULL
-          AND TRIM(greeting) != ''
+          AND (TRIM(COALESCE(greeting, '')) != '' OR source_platform IN ({",".join("?" for _ in direct)}))
         ORDER BY updated_at DESC, score DESC
-    """).fetchall()
+    """, direct).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -1510,6 +1511,32 @@ def _init_score_traces(conn: sqlite3.Connection) -> None:
     )
 
 
+def _init_platform_applications(conn: sqlite3.Connection) -> None:
+    """Applications as the recruiting site lists them, including ones made outside CareerFlow."""
+    _execute_schema(conn, """
+        CREATE TABLE IF NOT EXISTS platform_applications (
+            platform TEXT NOT NULL,
+            source_job_id TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            company TEXT NOT NULL DEFAULT '',
+            city TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            detail TEXT NOT NULL DEFAULT '',
+            applied_at TIMESTAMP,
+            unseen INTEGER NOT NULL DEFAULT 0,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (platform, source_job_id)
+        );
+        CREATE TABLE IF NOT EXISTS platform_application_state (
+            platform TEXT PRIMARY KEY,
+            checked_at TIMESTAMP,
+            unread_messages INTEGER,
+            acknowledged_messages INTEGER NOT NULL DEFAULT 0,
+            error TEXT
+        );
+    """)
+
+
 def update_job_quick_score(conn: sqlite3.Connection, job_id: str, quick_score: int) -> None:
     """Update job quick (pre-filter) score."""
     conn.execute(
@@ -1536,13 +1563,14 @@ def reset_ai_filtered_jobs(conn: sqlite3.Connection) -> int:
     return cursor.rowcount
 
 
-def add_risk_event(conn: sqlite3.Connection, event_type: str, detail: str = "") -> None:
+def add_risk_event(conn: sqlite3.Connection, event_type: str, detail: str = "", *, commit=True) -> None:
     """Record a risk/anti-ban event."""
     conn.execute(
         "INSERT INTO risk_events (event_type, detail) VALUES (?, ?)",
         (event_type, detail)
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def count_platform_access_today(

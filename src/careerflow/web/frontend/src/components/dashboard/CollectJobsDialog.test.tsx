@@ -39,7 +39,8 @@ it('full workflow hides continuous collection and submits the existing scoring b
   expect(start.mock.calls[0][0].auto_score).toBe(true)
   expect(start.mock.calls[0][0].continuous_collection).toBeUndefined()
   const shixisengCheckbox = screen.getByRole('checkbox', { name: /实习僧/ }) as HTMLInputElement
-  expect(shixisengCheckbox.disabled).toBe(true)
+  expect(shixisengCheckbox.disabled).toBe(false)
+  expect((screen.getByRole('checkbox', { name: /猎聘/ }) as HTMLInputElement).disabled).toBe(true)
 })
 
 it('supports selecting shixiseng readonly collection and gracefully falls back when shixiseng city catalog fails', async () => {

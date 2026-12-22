@@ -615,6 +615,7 @@ def test_sender_knows_persisted_card_evidence(evidence, blocked):
     db.execute.return_value.fetchone.return_value = {"cnt": 0}
     with patch("careerflow.executor.sender.get_db", return_value=db), \
          patch("careerflow.executor.sender.PlatformAccessGuard"), \
+         patch("careerflow.executor.sender.ProgressiveBackoff"), \
          patch("careerflow.executor.sender.get_jobs_ready_to_send", return_value=[
              {
                  "id": "card-evidence", "title": "软件测试", "company": "测试企业", "jd": "",

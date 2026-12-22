@@ -15,6 +15,7 @@ export const queryKeys = {
   history: (filters: Record<string, unknown>) => ['history', filters] as const,
   historyRoot: ['history'] as const,
   unresolvedRepliesCount: ['history', 'unresolved-count'] as const,
+  applications: ['applications'] as const,
   config: ['config'] as const,
   blockedCompanies: ['blocked-companies'] as const,
   cities: (platform: string) => ['cities', platform] as const,

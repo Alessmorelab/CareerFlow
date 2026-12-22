@@ -50,14 +50,20 @@
       "fields": [
         {"key": "boss", "label": "BOSS 直聘独立设置", "type": "object", "description": "配置页保存 BOSS 的关键词、城市、页数和排序；城市编码由系统管理"},
         {"key": "zhilian", "label": "智联招聘独立设置", "type": "object", "description": "配置页保存智联的关键词、城市、页数和排序；当前默认只开放采集、评分和招呼语生成"},
-        {"key": "shixiseng", "label": "实习僧", "type": "object", "description": "开启接受实习并保留已登录的 Chrome 标签页，仅采集和评分", "fields": [
+        {"key": "shixiseng", "label": "实习僧", "type": "object", "description": "需要开启接受实习，并在 CareerFlow 连接的 Chrome 中登录实习僧。确认后逐个投递存在实习僧上的简历，监测时读取投递进度", "fields": [
           {"key": "enabled", "label": "启用实习僧", "type": "switch", "default": false},
           {"key": "search", "label": "搜索设置", "type": "object", "fields": [
             {"key": "keywords", "label": "关键词", "type": "tags", "default": []},
             {"key": "cities", "label": "城市", "type": "multi-select", "options_from": "cities", "default": [], "description": "可多选城市，或单独选择全国（不限）"},
-            {"key": "sort", "label": "排序", "type": "select", "options": ["default"], "default": "default"},
+            {"key": "sort", "label": "排序", "type": "select", "options": ["default", "newest"], "default": "default"},
+            {"key": "filters", "label": "搜索筛选", "type": "object", "default": {}, "description": "每周到岗、实习时长、学历、日薪、转正机会、知名企业和发布时间，每项单选"},
             {"key": "max_pages", "label": "最大页数", "type": "number", "min": 1, "max": 10, "default": 1},
             {"key": "max_jobs", "label": "新增岗位上限", "type": "number", "min": 1, "max": 60, "default": 10}
+          ]},
+          {"key": "apply", "label": "投递时填写的信息", "type": "object", "description": "留空则沿用上次在实习僧填写的内容", "fields": [
+            {"key": "report_time", "label": "到岗时间", "type": "select", "options": ["", "1周内", "2周内", "1个月内", "3个月内"], "default": ""},
+            {"key": "internship_time", "label": "实习时长", "type": "select", "options": ["", "3个月以内", "3-6个月", "6个月以上"], "default": ""},
+            {"key": "days", "label": "每周出勤", "type": "select", "options": ["", "1天", "2天", "3天", "4天", "5天", "6天"], "default": ""}
           ]}
         ]},
         {"key": "51job", "label": "前程无忧独立设置", "type": "object", "description": "当前开放已验证的北京、上海采集、评分和招呼语生成；验证码或限流会立即停止"}
@@ -92,7 +98,7 @@
       "label": "反监测设置",
       "icon": "Shield",
       "fields": [
-        {"key": "daily_limit", "label": "每日发送上限", "type": "number", "min": 1, "max": 200, "default": 30, "description": "BOSS 招呼语和自动跟进合计；其他平台手动标记的投递不计入"},
+        {"key": "daily_limit", "label": "每日发送上限", "type": "number", "min": 1, "max": 200, "default": 30, "description": "各平台分别计数：BOSS 为招呼语和自动跟进合计，实习僧为当天投递数（含你自己投的）"},
         {"key": "interval_min", "label": "最短间隔 (秒)", "type": "number", "min": 10, "max": 600, "default": 60},
         {"key": "interval_max", "label": "最长间隔 (秒)", "type": "number", "min": 10, "max": 600, "default": 180},
         {"key": "browse_before_greet", "label": "发送前模拟浏览", "type": "switch", "default": true},

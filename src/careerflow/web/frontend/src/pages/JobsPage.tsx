@@ -14,6 +14,7 @@ import { useJobSearch, type JobSortKey, type JobSortOrder } from '@/hooks/useJob
 import { useBlockedCompanies, CONFIG_SAVED_EVENT } from '@/hooks/useBlockedCompanies'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
+import { describeDelivery } from '@/lib/delivery'
 import {
   getPlatformLabel,
   isReadonlyPlatform,
@@ -318,8 +319,8 @@ export default function JobsPage() {
     }
     const count = deliverableSelectedIds.length
     const confirmed = await confirmAction({
-      title: `用 BOSS 投递 ${count} 个岗位？`,
-      description: `确认将所选 ${count} 个岗位加入发送队列吗？仅 BOSS 直聘岗位可进入自动发送队列，且受每日额度与发送窗口限制。`,
+      title: `投递 ${count} 个岗位？`,
+      description: describeDelivery(items.filter(job => deliverableSelectedIds.includes(job.id)), count),
       confirmText: '确认投递',
     })
     if (!confirmed) return
@@ -665,7 +666,7 @@ export default function JobsPage() {
               onClick={() => void deliverSelectedJobs()}
             >
               <Send className="mr-1.5 h-3.5 w-3.5" />
-              投递所选（BOSS）
+              投递所选
             </Button>
             <Button size="sm" variant="secondary" onClick={() => void startQuickScoring()} disabled={quickScoring || !total}>
               {quickScoring ? '启动中…' : '给未评分的岗位打分'}

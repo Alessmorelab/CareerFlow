@@ -19,7 +19,7 @@ from careerflow.ai.credentials import (
 	get_ai_service,
 )
 from careerflow.browser.diagnostics import run_browser_diagnostics
-from careerflow.collection.capabilities import platform_supports
+from careerflow.collection.capabilities import PLATFORM_LABELS, platform_supports
 from careerflow.collection.orchestrator import normalize_collection_options
 from careerflow.collection.platforms.shixiseng_browser import SOURCE_HINT, platform_tabs
 
@@ -40,6 +40,11 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 			checks.extend(_collection_city_checks(collection_options))
 	else:
 		checks = _configuration_checks(mode, config, options)
+		if mode == "full":
+			try:
+				collection_options = normalize_collection_options(config, options)
+			except ValueError:
+				collection_options = None  # Already reported by the configuration checks.
 	if mode not in VALID_MODES:
 		return checks
 	ai_required = mode in {"full", "rescore"} or (
@@ -94,6 +99,7 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 		else:
 			checks.extend(_collection_city_checks(full_options))
 			can_deliver = all(platform_supports(p, "deliver") for p in full_options["platform_order"])
+			order_text = " → ".join(PLATFORM_LABELS[p] for p in full_options["platform_order"])
 			checks.append(
 				_check(
 					"full_flow_platform",
@@ -101,9 +107,9 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 					"pass" if can_deliver else "error",
 					"已选择的平台均接入全流程" if can_deliver else "所选平台包含仅支持单独采集的平台",
 					(
-						f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台可进入全流程。"
+						f"执行顺序：{order_text}；只有支持投递的平台可进入全流程。"
 						if can_deliver
-						else f"执行顺序：{' → '.join(full_options.get('platform_order', []))}；只有支持投递的平台（BOSS 直聘）可进入全流程，只读平台请使用岗位采集。"
+						else f"执行顺序：{order_text}；只有支持投递的平台（BOSS 直聘、实习僧）可进入全流程，只读平台请使用岗位采集。"
 					),
 				)
 			)

@@ -134,6 +134,7 @@ curl -sS -X POST http://127.0.0.1:8686/api/agent/tasks \
 
 `collect` always disables automatic scoring, so it does not call an AI service.
 Agent `monitor` disables automatic replies and follow-ups in its task snapshot.
+When shixiseng is enabled it also reads that site's application records, read-only.
 Agent `full` does not resume previously prepared deliveries before confirmation;
 after explicit confirmation its monitoring stage keeps the same restrictions.
 Saved settings, time windows, quotas, and platform safety limits are preserved.

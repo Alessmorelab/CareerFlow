@@ -35,6 +35,7 @@ export const ACTION_LABELS: Record<string, string> = {
   needs_resume: '待手动发简历',
   follow_up_sent: '已跟进',
   follow_up_skipped: '未自动跟进',
+  application_progress: '投递进度',
   rejected: '拒绝',
   error: '错误',
 }

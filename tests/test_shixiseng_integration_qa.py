@@ -1,4 +1,4 @@
-"""Strict read-only platform contracts, including tests that fail before registration."""
+"""Platform contracts of 实习僧, including tests that fail before registration."""
 
 import csv
 import io
@@ -62,8 +62,8 @@ def test_registered_collector(tmp_path):
         assert callable(registry.get(PLATFORM, config=CONFIG, safety_conn=conn).collect)
 
 
-def test_read_only_capabilities():
-    assert PLATFORM_CAPABILITIES[PLATFORM] == {"collect", "score"}
+def test_capabilities():
+    assert PLATFORM_CAPABILITIES[PLATFORM] == {"collect", "score", "deliver", "monitor"}
 
 
 def test_dispatch_and_deduplicate_with_platform_identity(tmp_path):
@@ -96,15 +96,12 @@ def test_dispatch_and_deduplicate_with_platform_identity(tmp_path):
             assert row[field] == JOB.as_job_record()[field]
 
 
-@pytest.mark.parametrize("route", ["deliver", "greetings"])
-def test_automatic_actions_denied_before_scheduling(offline_app, db, monkeypatch, route):
+def test_greeting_denied_before_scheduling(offline_app, db, monkeypatch):
     service, post = offline_app
     update_job_status(db, JOB.storage_id, "approved")
     monkeypatch.setattr("careerflow.ai.greeter.greeting_config_error", lambda *_: None)
-    status, body = post(f"/api/workbench/{route}", {"job_ids": [JOB.storage_id]})
-    assert status == {"deliver": 403, "greetings": 409}[route] and body["error"], body
-    if route == "greetings":
-        assert "平台不支持" in body["error"]
+    status, body = post("/api/workbench/greetings", {"job_ids": [JOB.storage_id]})
+    assert status == 409 and "平台不支持" in body["error"], body
     service.task_runner.start.assert_not_called()
     assert db.execute("SELECT status FROM jobs").fetchone()[0] == "approved"
 
@@ -157,6 +154,7 @@ class InstantEvent(Event):
 
 def page_runtime(card, detail):
     tabs = {"session": JOB.url}
+    names = iter(["results", "detail"])
 
     def navigate(tab, url):
         tabs[tab] = url
@@ -173,7 +171,7 @@ def page_runtime(card, detail):
 
     return SimpleNamespace(
         get_page_targets=lambda: [{"id": "session", "url": JOB.url}],
-        new_tab=lambda url: "temporary",
+        new_tab=lambda url: next(names),
         navigate=navigate,
         close_tab=tabs.pop,
         evaluate=evaluate,

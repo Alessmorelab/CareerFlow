@@ -14,6 +14,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { segmentedItem, segmentedTrack } from '@/components/ui/segmented'
 import { Badge } from '@/components/ui/badge'
+import { ApplicationProgressPanel } from '@/components/applications/ApplicationProgressPanel'
+import { useApplications } from '@/hooks/useApplications'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
 import { parseHistoryDetail } from '@/lib/historyDetail'
@@ -23,6 +25,7 @@ import {
   getPlatformBadgeClassName,
   getPlatformShortLabel,
   isReadonlyPlatform,
+  platformSupportsChat,
   safePlatformUrl,
 } from '@/lib/platforms'
 import { confirmAction, toast } from '@/store/useAppStore'
@@ -45,6 +48,7 @@ const CATEGORY_TABS: Array<{ key: HistoryCategory; label: string; emptyHint: str
 ]
 
 const VALID_CATEGORIES = new Set<HistoryCategory>(CATEGORY_TABS.map(tab => tab.key))
+const APPLICATIONS_TAB = 'applications'
 
 function normalizeSender(raw: unknown): MessageSender {
   if (raw === 'hr' || raw === 'me' || raw === 'ai' || raw === 'system') {
@@ -112,7 +116,7 @@ export function extractConversationMessages(item: HistoryItem): HistoryMessage[]
 }
 
 function safeExternalUrl(value: string | undefined, platform: string) {
-  if (!isReadonlyPlatform(platform)) return ''
+  if (platformSupportsChat(platform)) return ''
   return safePlatformUrl(value, platform) || ''
 }
 
@@ -125,6 +129,10 @@ export default function OutreachPage() {
     rawCategory && VALID_CATEGORIES.has(rawCategory) ? rawCategory : 'pending_reply'
   const rawPage = Number.parseInt(searchParams.get('page') || '1', 10)
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage - 1 : 0
+
+  const showApplications = searchParams.get('category') === APPLICATIONS_TAB
+  const applications = useApplications().data
+  const applicationNews = (applications?.unseen_count || 0) + (applications?.new_messages ? 1 : 0)
 
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({})
   const [busyActions, setBusyActions] = useState<Set<string>>(new Set())
@@ -185,6 +193,7 @@ export default function OutreachPage() {
         offset: Number(data?.offset) || offset,
       }
     },
+    enabled: !showApplications,
     refetchInterval: 10000,
   })
 
@@ -359,7 +368,7 @@ export default function OutreachPage() {
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className={segmentedTrack} role="tablist" aria-label="沟通记录分类">
             {CATEGORY_TABS.map(tab => {
-              const active = category === tab.key
+              const active = !showApplications && category === tab.key
               return (
                 <button
                   key={tab.key}
@@ -374,9 +383,23 @@ export default function OutreachPage() {
                 </button>
               )
             })}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showApplications}
+              onClick={() => setSearchParams({ category: APPLICATIONS_TAB }, { replace: true })}
+              className={segmentedItem(showApplications)}
+            >
+              实习僧投递进度
+              {applicationNews > 0 && (
+                <span className="ml-1.5 rounded-full bg-danger-solid px-1.5 text-[11px] font-semibold leading-4 tabular-nums text-danger-solid-foreground">
+                  {applicationNews}
+                </span>
+              )}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          {!showApplications && <div className="flex items-center gap-2">
             <span className="text-xs text-muted">
               {historyQuery.dataUpdatedAt
                 ? `更新于 ${new Date(historyQuery.dataUpdatedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
@@ -391,15 +414,17 @@ export default function OutreachPage() {
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${historyQuery.isFetching ? 'animate-spin' : ''}`} />
               刷新
             </Button>
-          </div>
+          </div>}
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
-          <p>只有 BOSS 直聘支持自动监测和定位到聊天；其他平台请在原平台查看。</p>
+        {!showApplications && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
+          <p>只有 BOSS 直聘支持自动监测和定位到聊天；实习僧的进展在“实习僧投递进度”里。</p>
           <span className="tabular-nums">
             {total > 0 ? `显示第 ${rangeStart}-${rangeEnd} 条，共 ${total} 条` : '共 0 条'}
           </span>
-        </div>
+        </div>}
       </div>
+
+      {showApplications ? <ApplicationProgressPanel /> : <>
 
       {historyQuery.isError && (
         <div role="alert" className="rounded-2xl bg-danger-soft px-5 py-3.5 text-sm text-danger-strong">
@@ -421,11 +446,12 @@ export default function OutreachPage() {
           {items.map(item => {
             const platform = item.platform || item.source_platform || 'boss'
             const isReadonly = isReadonlyPlatform(platform)
+            const canChat = platformSupportsChat(platform)
             const jobTitle = item.job_title || item.title || '岗位记录'
-            const canReply = !isReadonly && item.action === 'reply_pending' && !item.resolved
-            const isDetected = !isReadonly && item.action === 'hr_reply_detected'
-            const isResumeFailure = !isReadonly && item.action === 'resume_failed'
-            const isResumeRequest = !isReadonly && item.action === 'needs_resume'
+            const canReply = canChat && item.action === 'reply_pending' && !item.resolved
+            const isDetected = canChat && item.action === 'hr_reply_detected'
+            const isResumeFailure = canChat && item.action === 'resume_failed'
+            const isResumeRequest = canChat && item.action === 'needs_resume'
             const isFollowUp = item.action === 'follow_up_sent'
             // A pending item carries the AI's draft as its last message; it has not been sent.
             const aiLabel =
@@ -524,9 +550,9 @@ export default function OutreachPage() {
                       {openChatBusy ? '定位中…' : platform === 'boss' ? '打开聊天对话' : '打开原平台'}
                     </Button>
 
-                    {isReadonly && (
+                    {!canChat && (
                       <p className="text-[11px] leading-4 text-muted">
-                        只读平台不支持自动发送招呼语或简历，请在原平台查看沟通。
+                        这个平台不能在这里回复，请在原平台查看沟通。
                       </p>
                     )}
 
@@ -671,6 +697,7 @@ export default function OutreachPage() {
           </div>
         </div>
       )}
+      </>}
     </div>
   )
 }

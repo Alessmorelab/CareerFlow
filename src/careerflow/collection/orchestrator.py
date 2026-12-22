@@ -25,6 +25,7 @@ from careerflow.collection.platforms.shixiseng_browser import (
     NATIONWIDE_ALIASES,
     BrowserShixisengCollector,
     normalize_search_cities,
+    normalize_shixiseng_search_filters,
 )
 from careerflow.collection.platforms.zhilian import ZhilianCollector, get_zhilian_city_code
 from careerflow.collection.registry import CollectorRegistry
@@ -56,8 +57,16 @@ SORT_OPTIONS = {
     "zhilian": {"default", "newest"},
     "51job": {"default"},
     "liepin": {"default", "newest"},
-    "shixiseng": {"default"},
+    "shixiseng": {"default", "newest"},
 }
+
+
+def _normalize_filters(platform: str, filters: Any) -> dict[str, Any]:
+    if platform == "boss":
+        return normalize_boss_search_filters(filters)
+    if platform == "shixiseng":
+        return normalize_shixiseng_search_filters(filters)
+    return {}
 
 
 def _clean_strings(values: Any) -> list[str]:
@@ -129,7 +138,7 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
             } if isinstance(base.get("city_codes"), dict) else {},
             "max_pages": base.get("max_pages", 3 if platform == "boss" else 1),
             "sort": str(base.get("sort") or ("newest" if platform == "boss" else "default")),
-            "filters": normalize_boss_search_filters(base.get("filters")) if platform == "boss" else {},
+            "filters": _normalize_filters(platform, base.get("filters")),
         }
         if platform == "shixiseng":
             platforms[platform]["max_jobs"] = base.get("max_jobs", 10)
@@ -266,7 +275,7 @@ def validate_collection_options(options: dict[str, Any]) -> dict[str, Any]:
             "city_codes": city_codes,
             "max_pages": max_pages,
             "sort": sort,
-            "filters": normalize_boss_search_filters(value.get("filters")) if platform == "boss" else {},
+            "filters": _normalize_filters(platform, value.get("filters")),
         }
         if platform == "shixiseng":
             limit = value.get("max_jobs", 10)

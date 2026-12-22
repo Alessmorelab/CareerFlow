@@ -7,6 +7,8 @@ export interface PlatformMeta {
   shortLabel: string
   filterLabel: string
   readonly: boolean
+  /** 投递时要发招呼语。实习僧直接投简历，没有这一步。 */
+  usesGreetings: boolean
   supportsAutoDeliver: boolean
   supportsAutoResume: boolean
   supportsManualSent: boolean
@@ -24,6 +26,7 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     shortLabel: 'BOSS',
     filterLabel: 'BOSS 直聘',
     readonly: false,
+    usesGreetings: true,
     supportsAutoDeliver: true,
     supportsAutoResume: true,
     supportsManualSent: false,
@@ -38,6 +41,7 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     shortLabel: '智联',
     filterLabel: '智联招聘',
     readonly: true,
+    usesGreetings: true,
     supportsAutoDeliver: false,
     supportsAutoResume: false,
     supportsManualSent: true,
@@ -52,6 +56,7 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     shortLabel: '51job',
     filterLabel: '前程无忧 (51job)',
     readonly: true,
+    usesGreetings: true,
     supportsAutoDeliver: false,
     supportsAutoResume: false,
     supportsManualSent: true,
@@ -66,6 +71,7 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     shortLabel: '猎聘',
     filterLabel: '猎聘',
     readonly: true,
+    usesGreetings: true,
     supportsAutoDeliver: false,
     supportsAutoResume: false,
     supportsManualSent: true,
@@ -79,13 +85,14 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     label: '实习僧',
     shortLabel: '实习僧',
     filterLabel: '实习僧',
-    readonly: true,
-    supportsAutoDeliver: false,
+    readonly: false,
+    usesGreetings: false,
+    supportsAutoDeliver: true,
     supportsAutoResume: false,
     supportsManualSent: true,
     rootDomain: 'shixiseng.com',
     badgeClassName: 'bg-info-soft text-info',
-    supportsNewestSort: false,
+    supportsNewestSort: true,
     cityPlaceholder: '如：杭州、上海',
   },
 }
@@ -123,6 +130,16 @@ export function isReadonlyPlatform(platform?: string | null): boolean {
 export function platformSupportsAutoDeliver(platform?: string | null): boolean {
   const id = normalizePlatformId(platform)
   return isSupportedPlatform(id) ? PLATFORM_META[id].supportsAutoDeliver : false
+}
+
+export function platformUsesGreetings(platform?: string | null): boolean {
+  const id = normalizePlatformId(platform)
+  return isSupportedPlatform(id) ? PLATFORM_META[id].usesGreetings : true
+}
+
+/** 能否在平台的聊天里收发消息（回复 HR、发简历）。 */
+export function platformSupportsChat(platform?: string | null): boolean {
+  return platformSupportsAutoDeliver(platform) && platformUsesGreetings(platform)
 }
 
 export function platformSupportsAutoResume(platform?: string | null): boolean {

@@ -171,7 +171,7 @@ def test_workbench_runner_releases_deadline_and_browser_ownership(monkeypatch, w
     assert released.is_set() and canceled == [True, True]
 
 
-@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin", "shixiseng"])
+@pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin"])
 def test_readonly_platform_cannot_auto_deliver_but_can_record_a_manual_send(web, platform):
     with closing(get_db(web.db_path)) as db:
         insert_job(db, job("fixture", source_platform=platform))

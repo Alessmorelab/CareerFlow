@@ -1158,7 +1158,7 @@ def send_greetings(config: dict, force: bool = False, db_path=None) -> int:
             jobs = [job for job in jobs if str(job["id"]) in workbench_job_ids]
         unsupported_jobs = [
             job for job in jobs
-            if not platform_supports(str(job.get("source_platform") or "boss"), "deliver")
+            if not platform_supports(str(job.get("source_platform") or "boss"), "chat")
         ]
         if unsupported_jobs:
             send_report["unsupported_platform_ids"] = [str(job["id"]) for job in unsupported_jobs]

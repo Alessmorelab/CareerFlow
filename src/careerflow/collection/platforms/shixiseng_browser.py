@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from threading import Event
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from careerflow import browser
 from careerflow.cities import get_city_map
@@ -20,6 +20,21 @@ JOB_PATH = re.compile(r"/intern/(inn_[A-Za-z0-9]{1,80})")
 RANGE_SEPARATOR = r"\s*[-‐‑‒–—−－~～至]\s*"
 SOURCE_HINT = "请在 CareerFlow 连接的 Chrome 中登录实习僧，并保持实习僧标签页打开。"
 SAFETY_STOP_HINT = "实习僧访问已达到页面额度或处于安全暂停。"
+# The site filters by one value per group. Labels are what the settings page shows and
+# stores; values are what the site puts in the address when its own filter is clicked.
+SHIXISENG_FILTER_OPTIONS: dict[str, dict[str, str]] = {
+    "months": {"1个月": "1", "2个月": "2", "3个月": "3", "3个月以上": "4"},
+    "days": {"1天": "1", "2天": "2", "3天": "3", "4天": "4", "5天": "5", "6天及以上": "6"},
+    "degree": {"大专": "大专", "本科": "本科", "硕士": "硕士", "博士": "博士"},
+    "salary": {"100以下": "0-100", "100-150": "100-150", "150-200": "150-200", "200-300": "200-300", "300以上": "300-"},
+    "official": {"提供转正": "entry", "不提供转正": "noentry", "面议": "notsure"},
+    "enterprise": {"知名企业": "china500"},
+    "publish_time": {"一天内": "day", "一周内": "wek", "一月内": "mon"},
+}
+SHIXISENG_FILTER_PARAMS = {
+    "months": "months", "days": "days", "degree": "degree", "salary": "salary",
+    "official": "official", "enterprise": "enterprise", "publish_time": "publishTime",
+}
 RISK_CHECK = r"""
 const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
 const displayed = el => {
@@ -59,10 +74,25 @@ const anchors = Array.from(document.querySelectorAll('a[href]')).filter(visible)
 const cards = anchors.filter(a=>a.classList.contains('title'));
 const links = (cards.length ? cards : anchors).filter(a=>/^https:\/\/www\.shixiseng\.com\/intern\/inn_[A-Za-z0-9]+(?:[?#]|$)/.test(a.href));
 const jobs = [...new Set(links.map(a=>a.href))].slice(0,20);
-const next = anchors.find(a=>a.rel === 'next' || /^(下一页|下页)$/.test(text(a)));
+const nextButton = Array.from(document.querySelectorAll('.el-pagination .btn-next')).find(visible);
 const empty = Array.from(document.querySelectorAll('p,span,div')).some(e=>visible(e) && /^(暂无相关职位|没有找到相关职位|没有找到符合条件的职位)$/.test(text(e)));
 const titles = Object.fromEntries(links.filter(a=>a.classList.contains('title')).map(a=>[a.href,text(a)]));
-return {url: location.href, jobs, titles, next:next?.href || '', empty};
+return {
+  url: location.href, jobs, titles, empty,
+  page: Number(text(document.querySelector('.el-pager .active'))) || 1,
+  hasNext: Boolean(nextButton && !nextButton.disabled),
+};
+})()"""
+)
+CLICK_NEXT_RESULTS = (
+    r"""(() => {
+"""
+    + RISK_CHECK
+    + r"""
+const button = Array.from(document.querySelectorAll('.el-pagination .btn-next')).find(visible);
+if (!button || button.disabled) return {clicked:false};
+button.click();
+return {clicked:true};
 })()"""
 )
 READ_DETAIL = (
@@ -158,37 +188,36 @@ def normalize_search_cities(values) -> list[str]:
     return names
 
 
-def search_url(city: str, keyword: str) -> str:
+def normalize_shixiseng_search_filters(filters) -> dict[str, str]:
+    """Keep one known label per filter group and drop everything else."""
+    if not isinstance(filters, dict):
+        return {}
+    normalized = {}
+    for key, options in SHIXISENG_FILTER_OPTIONS.items():
+        value = filters.get(key)
+        if isinstance(value, list):
+            value = value[0] if value else ""
+        label = str(value or "").strip()
+        if label in options:
+            normalized[key] = label
+    return normalized
+
+
+def search_url(city: str, keyword: str, filters=None, sort: str = "default") -> str:
     cleaned = str(city or "").strip()
     city = "全国" if not cleaned or cleaned in NATIONWIDE_ALIASES else cleaned
-    return f"https://{HOST}{SEARCH_PATH}?" + urlencode({"keyword": keyword, "city": city, "type": "intern"})
+    query = {"keyword": keyword, "city": city, "type": "intern"}
+    for key, label in normalize_shixiseng_search_filters(filters).items():
+        query[SHIXISENG_FILTER_PARAMS[key]] = SHIXISENG_FILTER_OPTIONS[key][label]
+    if sort == "newest":
+        query["sortType"] = "zj"
+    return f"https://{HOST}{SEARCH_PATH}?" + urlencode(query)
 
 
 def job_url(value):
     url = site_url(value)
     match = JOB_PATH.fullmatch(url.path) if url else None
     return (match[1], f"https://{HOST}{url.path}") if match else None
-
-
-def next_results_page(current, following):
-    """Follow only a visible next link with the same search parameters."""
-    a, b = site_url(current), site_url(following)
-    if not a or not b or b.path.rstrip("/") != SEARCH_PATH:
-        return ""
-    before, after = parse_qsl(a.query), parse_qsl(b.query)
-    if len(before) != len(dict(before)) or len(after) != len(dict(after)):
-        return ""
-    old, new = dict(before), dict(after)
-    for key in ("page", "p"):
-        left, right = old.get(key, "1"), new.get(key, "")
-        if (
-            re.fullmatch(r"[0-9]{1,4}", left)
-            and re.fullmatch(r"[0-9]{1,4}", right)
-            and int(right) == int(left) + 1
-            and {k: v for k, v in old.items() if k != key} == {k: v for k, v in new.items() if k != key}
-        ):
-            return following
-    return ""
 
 
 def read_page(runtime, tab, script, guard=None):
@@ -293,6 +322,7 @@ class BrowserShixisengCollector:
     def __init__(self, config, conn, *, runtime=browser):
         self.runtime = runtime
         self.guard = PlatformAccessGuard(conn, config, "collect", platform=self.platform)
+        self._results_tab = None
 
     def collect(self, request, hooks):
         stop = hooks.stop_event or Event()
@@ -312,12 +342,18 @@ class BrowserShixisengCollector:
                 raise CollectionError("login_required", SOURCE_HINT)
             for city in request.cities:
                 for keyword in request.keywords:
-                    url = search_url(city, keyword)
+                    url = search_url(city, keyword, request.filters, request.sort)
                     for page in range(1, request.max_pages + 1):
                         if stop.wait(2):
                             return stopped
                         hooks.on_event(phase="searching", city=city, keyword=keyword, page=page)
-                        hits = self._open_and_read(url, READ_RESULTS, "search", 20)
+                        if page == 1:
+                            self._close_results()
+                            hits = self._open_results(url)
+                        else:
+                            hits = self._next_results(hits, stop)
+                            if hits is None:
+                                return stopped
                         if not site_url(hits.get("url")) or not isinstance(hits.get("jobs"), list):
                             raise CollectionError("selector_changed", "未识别实习僧结果页。")
                         if not hits["jobs"]:
@@ -327,7 +363,7 @@ class BrowserShixisengCollector:
                         titles = hits.get("titles") if isinstance(hits.get("titles"), dict) else {}
                         detail_failure = None
                         kept_from_list = 0
-                        for link in hits["jobs"][:10]:
+                        for link in hits["jobs"]:
                             if stop.is_set():
                                 return stopped
                             if not (identity := job_url(link)) or identity[0] in handled:
@@ -380,8 +416,7 @@ class BrowserShixisengCollector:
                                     detail_failure.code, f"{detail_failure.message}已保留 {kept_from_list} 条列表岗位。",
                                 ) from detail_failure
                             raise detail_failure
-                        url = next_results_page(hits["url"], hits.get("next"))
-                        if not url:
+                        if not hits.get("hasNext"):
                             break
             if not saved and not updated:
                 return PlatformCollectionResult(
@@ -394,8 +429,42 @@ class BrowserShixisengCollector:
             return PlatformCollectionResult(self.platform, "completed", "completed", message)
         except PlatformSafetyStop as exc:
             raise CollectionError(exc.reason, SAFETY_STOP_HINT) from None
+        finally:
+            self._close_results()
+
+    def _open_results(self, url):
+        self._results_tab, hits = self._open(url, READ_RESULTS, "search", 20)
+        return hits
+
+    def _close_results(self):
+        if self._results_tab:
+            self.runtime.close_tab(self._results_tab)
+            self._results_tab = None
+
+    def _next_results(self, previous, stop):
+        """Turn the page with the site's own button; return None once a stop is requested.
+
+        Opening an address with ``page=2`` does not work: the site goes back to page 1.
+        """
+        self.guard.reserve("search", daily_limit=20)
+        clicked = read_page(self.runtime, self._results_tab, CLICK_NEXT_RESULTS, self.guard)
+        if clicked.get("clicked") is True:
+            # The page number changes at once, the jobs only when the new list has loaded.
+            for _ in range(20):
+                if stop.wait(0.5):
+                    return None
+                hits = read_page(self.runtime, self._results_tab, READ_RESULTS, self.guard)
+                if hits.get("page") == previous.get("page", 1) + 1 and hits.get("jobs") != previous["jobs"]:
+                    return hits
+        raise CollectionError("selector_changed", "实习僧翻页后没有加载出新的岗位，已停止。")
 
     def _open_and_read(self, url, script, action, limit):
+        tab, raw = self._open(url, script, action, limit)
+        self.runtime.close_tab(tab)
+        return raw
+
+    def _open(self, url, script, action, limit):
+        """Read a page in a new tab. The caller closes the tab unless reading failed."""
         self.guard.reserve(action, daily_limit=limit)
         # A fresh tab can report about:blank as complete before the requested navigation commits.
         tab = self.runtime.new_tab("about:blank")
@@ -406,6 +475,7 @@ class BrowserShixisengCollector:
                 raise CollectionError("selector_changed", "无法加载实习僧页面。")
             if not self.runtime.wait_for_load(tab, timeout=8):
                 raise CollectionError("selector_changed", "实习僧页面未完成加载。")
-            return read_page(self.runtime, tab, script, self.guard)
-        finally:
+            return tab, read_page(self.runtime, tab, script, self.guard)
+        except BaseException:
             self.runtime.close_tab(tab)
+            raise

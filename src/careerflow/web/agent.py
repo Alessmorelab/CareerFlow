@@ -425,7 +425,7 @@ class AgentRoutes:
                     if collection_only:
                         return self._json_response(
                             {
-                                "error": "智联、前程无忧、猎聘和实习僧只能单独采集，不能进入投递全流程",
+                                "error": "智联、前程无忧和猎聘只能单独采集，不能进入投递全流程",
                                 "collection_only_platforms": collection_only,
                             },
                             400,
