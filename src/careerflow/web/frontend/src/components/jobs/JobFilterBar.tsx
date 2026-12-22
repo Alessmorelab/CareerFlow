@@ -35,7 +35,7 @@ export function JobFilterBar({
   cityOptions = [],
   compact = false,
 }: JobFilterBarProps) {
-  const controlClass = cn('min-w-0', compact && 'h-7 px-2 text-xs')
+  const controlClass = cn('min-w-0', compact && 'h-8 px-2.5 text-[13px]')
   const update = (key: keyof JobFilters, value: string) => onChange({ ...filters, [key]: value })
   const updateMulti = (key: keyof JobFilters, value: string[]) => onChange({ ...filters, [key]: value })
 
@@ -44,21 +44,21 @@ export function JobFilterBar({
       <div
         className={cn(
           'grid min-w-0',
-          compact ? 'grid-cols-2 gap-1.5 xl:grid-cols-4' : 'grid-cols-1 gap-2 md:grid-cols-3 xl:grid-cols-4',
+          compact ? 'grid-cols-2 gap-2 xl:grid-cols-4' : 'grid-cols-1 gap-2.5 md:grid-cols-3 xl:grid-cols-4',
         )}
       >
         <label className={cn('relative min-w-0', compact ? 'col-span-2 xl:col-span-1' : 'md:col-span-2 2xl:col-span-1')}>
           <Search
             className={cn(
               'pointer-events-none absolute text-muted',
-              compact ? 'left-2 top-2 h-3 w-3' : 'left-3 top-2.5 h-4 w-4',
+              compact ? 'left-2.5 top-[9px] h-3.5 w-3.5' : 'left-3 top-2.5 h-4 w-4',
             )}
           />
           <Input
             value={filters.query}
             onChange={event => update('query', event.target.value)}
             placeholder="搜索职位、公司、JD 或评分理由"
-            className={cn(controlClass, compact ? 'pl-7' : 'pl-9')}
+            className={cn(controlClass, compact ? 'pl-8' : 'pl-9')}
             aria-label="关键词"
           />
         </label>
@@ -218,7 +218,7 @@ export function JobFilterBar({
             type="button"
             variant="ghost"
             size="sm"
-            className={cn('h-7 px-2', compact && 'text-xs')}
+            className={cn('h-7 px-2.5')}
             disabled={!hasActiveJobFilters(filters)}
             onClick={onReset}
           >

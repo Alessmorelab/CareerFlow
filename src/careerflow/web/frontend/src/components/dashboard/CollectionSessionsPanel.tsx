@@ -76,22 +76,22 @@ export function CollectionSessionsPanel() {
     finally { setPending('') }
   }
   if (!sessions.length && !error) return null
-  return <section className="mt-5 border-t border-card-border pt-4" aria-label="持续采集记录">
-    <h3 className="text-sm font-semibold">持续采集记录</h3>
+  return <section className="mt-6" aria-label="持续采集记录">
+    <h3 className="text-[15px] font-semibold">持续采集记录</h3>
     {error && <p role="status" className="mt-2 text-xs text-danger">{error}</p>}
-    <div className="mt-2 divide-y divide-card-border">{sessions.map(session => {
+    <div className="mt-3 divide-y divide-card-border rounded-2xl border border-card-border bg-card px-5 shadow-card">{sessions.map(session => {
       const state = session.state
       const activeMinutes = Math.round((state.phase_seconds?.collecting || 0) / 60)
       const waitingMinutes = Math.round(Object.entries(state.phase_seconds || {}).reduce((sum, [phase, seconds]) => sum + (phase === 'collecting' ? 0 : seconds), 0) / 60)
-      return <div key={session.id} className="break-words py-3 text-xs leading-6">
+      return <div key={session.id} className="break-words py-4 text-[13px] leading-6">
         <div className="flex flex-wrap justify-between gap-x-4"><span className="font-semibold">{new Date(state.started_at).toLocaleString()} · {phaseLabels[state.phase] || state.phase}</span><span>新增 <strong className="tabular-nums">{session.collected_job_ids.length}</strong> · 第 {state.round} 轮</span></div>
         <p className="text-muted">采集 {activeMinutes} 分钟 · 等待 {waitingMinutes} 分钟 · 截止 {new Date(state.deadline_at).toLocaleString()}</p>
         <div className="flex flex-wrap gap-x-4 text-muted">{Object.entries(session.city_totals || {}).map(([city, count]) => <span key={city}>{city} {count}</span>)}</div>
         {(state.manual_pending_reason || state.reason_code) && <p className={state.manual_pending_reason ? 'text-warning' : 'text-muted'}>{state.manual_pending_reason ? '待处理：' : '原因：'}{reasonLabels[state.manual_pending_reason || state.reason_code || ''] || state.manual_pending_reason || state.reason_code}</p>}
         {state.next_wake_at && <p className="text-muted">最早恢复 {new Date(state.next_wake_at).toLocaleString()}</p>}
         {session.status === 'running' && <div className="mt-1 flex gap-2">
-          {state.phase === 'waiting_user' && <Button size="sm" variant="secondary" disabled={Boolean(pending) || state.stop_requested} onClick={() => void act(session.id, 'continue')}><Play className="h-3.5 w-3.5" />继续采集</Button>}
-          <Button size="sm" variant="secondary" disabled={Boolean(pending) || state.stop_requested} onClick={() => void act(session.id, 'stop')}><Square className="h-3.5 w-3.5" />{state.stop_requested ? '停止中' : '停止全部'}</Button>
+          {state.phase === 'waiting_user' && <Button size="sm" variant="secondary" disabled={Boolean(pending) || state.stop_requested} onClick={() => void act(session.id, 'continue')}><Play className="mr-1.5 h-3 w-3 fill-current" />继续采集</Button>}
+          <Button size="sm" variant="secondary" disabled={Boolean(pending) || state.stop_requested} onClick={() => void act(session.id, 'stop')}><Square className="mr-1.5 h-3 w-3 fill-current" />{state.stop_requested ? '停止中' : '停止全部'}</Button>
         </div>}
       </div>
     })}</div>

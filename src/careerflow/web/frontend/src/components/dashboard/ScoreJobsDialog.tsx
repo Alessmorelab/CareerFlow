@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScoringProgress } from './ScoringProgress'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { apiClient } from '@/lib/apiClient'
 import { confirmAction } from '@/store/useAppStore'
 
@@ -185,28 +187,27 @@ export function ScoreJobsDialog({ open, selectedJobIds, onClose, onStart }: Scor
   const activeRun = runs.find(run => ['running', 'stopping', 'paused'].includes(run.status))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-5">
-      <div className="w-full max-w-xl rounded-3xl border border-card-border bg-card p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-black/30 p-5 backdrop-blur-sm motion-safe:animate-fade-in">
+      <div className="w-full max-h-[92vh] max-w-xl overflow-y-auto rounded-3xl border border-card-border bg-popover p-6 md:p-7 shadow-sheet motion-safe:animate-sheet-in">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold tracking-[0.18em] text-primary">AI SCORING</div>
-            <h3 className="mt-1 text-2xl font-semibold">单独 AI 评分</h3>
+            <h3 className="text-[22px] font-semibold leading-8 tracking-tight">单独 AI 评分</h3>
             <p className="mt-1 text-sm leading-6 text-muted">复用当前岗位池，不重新采集岗位；进入投递链路的岗位不会重评。</p>
           </div>
           <Button variant="secondary" size="sm" onClick={onClose}>关闭</Button>
         </div>
         <div className="mt-5 space-y-4">
-          <label className="block text-xs font-semibold text-muted">
+          <label className="block text-[13px] font-medium text-foreground">
             评分范围
-            <select value={scope} onChange={event => setScope(event.target.value as ScoreScope)} className="mt-1 w-full rounded-xl border border-card-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary">
+            <Select value={scope} onChange={event => setScope(event.target.value as ScoreScope)} className="mt-1.5">
               {Object.entries(scopeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-            </select>
+            </Select>
           </label>
-          <label className="block text-xs font-semibold text-muted">
+          <label className="block text-[13px] font-medium text-foreground">
             数量（输入正整数，或输入“全部”）
-            <input value={limitText} onChange={event => setLimitText(event.target.value)} className="mt-1 w-full rounded-xl border border-card-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary" />
+            <Input value={limitText} onChange={event => setLimitText(event.target.value)} className="mt-1.5" />
           </label>
-          {scope === 'selected' && <div className="rounded-xl bg-secondary px-3 py-2 text-sm text-primary">岗位池已选择 {selectedJobIds.length} 条</div>}
+          {scope === 'selected' && <div className="rounded-xl bg-secondary px-4 py-2.5 text-sm text-accent-foreground">岗位池已选择 {selectedJobIds.length} 条</div>}
           {preview && (
             <div className="grid grid-cols-2 gap-2 text-sm">
               <Metric label="符合条件" value={preview.eligible_jobs} />
@@ -215,18 +216,18 @@ export function ScoreJobsDialog({ open, selectedJobIds, onClose, onStart }: Scor
               <Metric label="考虑重试最大请求" value={preview.max_possible_requests} />
             </div>
           )}
-          <div className="rounded-2xl border border-warning-border bg-warning-soft p-3 text-xs leading-5 text-warning-strong">
+          <div className="rounded-xl bg-warning-soft px-4 py-3 text-[13px] leading-5 text-warning-strong">
             基础预览不会调用 AI。正式评分会产生模型请求；单岗位格式错误会记录并继续，鉴权、额度、模型或连续网络错误会安全暂停。
           </div>
           {runs.filter(run => ['running', 'stopping', 'paused'].includes(run.status)).slice(0, 3).map(run => (
-            <div key={run.id} className="rounded-2xl border border-card-border bg-surface p-3 text-sm">
+            <div key={run.id} className="rounded-2xl bg-surface p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">{run.status === 'running' ? '评分中' : run.status === 'stopping' ? '正在结束' : '已暂停'} · 剩余 {run.remaining_job_ids.length} 个岗位</span><div className="flex gap-2">{run.status === 'running' && <Button variant="secondary" size="sm" onClick={() => void runAction(run, 'pause')}>暂停</Button>}{run.recoverable && <Button size="sm" onClick={() => void runAction(run, 'resume')}>继续</Button>}<Button variant="ghost" size="sm" disabled={loading || run.status === 'stopping'} onClick={() => void runAction(run, 'end')}>结束</Button></div></div>
               <ScoringProgress metrics={run.progress} status={run.status} />
               {run.pause_reason && <p className="mt-1 text-xs text-muted">{run.pause_reason}</p>}
             </div>
           ))}
           {runsError && <p className="text-sm text-danger" role="status">{runsError}</p>}
-          {message && <div className="rounded-xl bg-secondary px-3 py-2 text-sm text-primary">{message}</div>}
+          {message && <div className="rounded-xl bg-secondary px-4 py-2.5 text-sm text-accent-foreground">{message}</div>}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={onClose}>取消</Button>
             <Button onClick={start} disabled={loading || !limitValid || !preview?.eligible_jobs || Boolean(activeRun)}>{loading ? '处理中...' : '确认开始评分'}</Button>
@@ -238,5 +239,5 @@ export function ScoreJobsDialog({ open, selectedJobIds, onClose, onStart }: Scor
 }
 
 function Metric({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-xl border border-card-border bg-surface p-3"><div className="text-xs text-muted">{label}</div><div className="mt-1 text-xl font-semibold text-primary">{value}</div></div>
+  return <div className="rounded-xl bg-surface p-4"><div className="text-xs text-muted">{label}</div><div className="mt-1 text-[22px] font-semibold tracking-tight tabular-nums text-foreground">{value}</div></div>
 }

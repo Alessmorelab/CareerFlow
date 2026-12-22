@@ -28,15 +28,15 @@ export function PreflightPanel({ checks, checking, onRetry, notice }: PreflightP
       role="region"
       aria-label="启动检查结果"
       className={cn(
-        'mt-3 rounded-xl border px-3 py-1.5 text-xs',
-        errors ? 'border-danger-border bg-danger-soft' : 'border-warning-border bg-warning-soft',
+        'mt-4 rounded-2xl px-5 py-2 text-[13px]',
+        errors ? 'bg-danger-soft' : 'bg-warning-soft',
       )}
     >
       <div className="flex min-h-8 min-w-0 items-center gap-2">
         {errors ? (
-          <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" />
+          <XCircle className="h-4 w-4 shrink-0 text-danger" />
         ) : (
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" />
+          <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
         )}
         <span role="status" title={summary} className="min-w-0 flex-1 truncate font-medium text-foreground">
           {summary}
@@ -46,7 +46,7 @@ export function PreflightPanel({ checks, checking, onRetry, notice }: PreflightP
           aria-expanded={expanded}
           aria-controls="preflight-details"
           onClick={() => setExpanded(value => !value)}
-          className="flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
         >
           {expanded ? '收起' : '详情'}
           <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} />
@@ -55,27 +55,27 @@ export function PreflightPanel({ checks, checking, onRetry, notice }: PreflightP
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 shrink-0 px-2"
+            className="h-7 shrink-0 px-2.5"
             onClick={() => navigate('/settings')}
           >
             去配置
           </Button>
         )}
-        <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={onRetry} disabled={checking}>
+        <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2.5" onClick={onRetry} disabled={checking}>
           <RefreshCw className={cn('mr-1 h-3 w-3', checking && 'animate-spin')} />
           {checking ? '检查中' : '重新检查'}
         </Button>
       </div>
       {notice && (
-        <p className="border-t border-current/10 py-1.5 text-xs leading-5 text-muted">
+        <p className="border-t border-current/10 py-2 text-[13px] leading-5 text-muted">
           {notice}
         </p>
       )}
-      <div id="preflight-details" hidden={!expanded} className="space-y-2 border-t border-current/10 py-2 text-xs leading-5">
+      <div id="preflight-details" hidden={!expanded} className="space-y-2 border-t border-current/10 py-3 text-[13px] leading-5">
         {actionableChecks.map(check => (
           <div key={`${check.id}-${check.title}`} className="break-words">
             <p className="text-foreground">
-              <span className="font-semibold">{check.title}：</span>
+              <span className="font-medium">{check.title}：</span>
               {check.message}
             </p>
             {check.detail && <p className="text-muted">{check.detail}</p>}

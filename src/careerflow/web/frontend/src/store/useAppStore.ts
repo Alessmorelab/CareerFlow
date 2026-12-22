@@ -33,7 +33,7 @@ function readInitialSidebarCollapsed(): boolean {
   } catch {
     // Ignore storage access errors in restricted environments.
   }
-  return typeof window !== 'undefined' ? window.innerWidth < 1280 : false
+  return false
 }
 
 function readInitialThemeMode(): ThemeMode {

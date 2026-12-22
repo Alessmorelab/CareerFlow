@@ -69,7 +69,7 @@ export function GreetingReviewCard({
   }
 
   return (
-    <div className="py-3">
+    <div className="py-4">
       <button
         type="button"
         aria-expanded={expanded}
@@ -77,23 +77,23 @@ export function GreetingReviewCard({
         aria-label={`${expanded ? '收起' : '展开'}招呼语：${job.company}｜${job.title}`}
         disabled={editing || saving}
         onClick={() => setExpanded(value => !value)}
-        className="w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default"
+        className="w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
       >
         <span className="flex items-center gap-2">
-          <span className={`min-w-0 flex-1 text-sm font-semibold text-foreground ${expanded ? 'break-words' : 'truncate'}`}>
+          <span className={`min-w-0 flex-1 text-[15px] font-semibold text-foreground ${expanded ? 'break-words' : 'truncate'}`}>
             {job.company}｜{job.title}
           </span>
           {isReadonly && (
             <span
-              className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
             >
               {getPlatformShortLabel(job.source_platform)} · 只读
             </span>
           )}
           <OutsourcingBadge job={job} />
           <span
-            className={`shrink-0 rounded-[3px] px-2 py-0.5 text-[11px] font-medium ${
-              needsSelection ? 'bg-warning-soft text-warning-strong' : 'bg-surface text-muted'
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              needsSelection ? 'bg-warning-soft text-warning-strong' : 'bg-surface-muted text-muted'
             }`}
           >
             {selectionLabel}
@@ -101,7 +101,7 @@ export function GreetingReviewCard({
           <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${expanded ? 'rotate-180' : ''}`} />
         </span>
         {!expanded && (
-          <span className="mt-1 block truncate text-xs leading-5 text-muted">
+          <span className="mt-1 block truncate text-[13px] leading-5 text-muted">
             {job.greeting || original || '展开查看招呼语'}
           </span>
         )}
@@ -122,7 +122,7 @@ export function GreetingReviewCard({
           {issues.length > 0 && (
             <div className="flex flex-wrap gap-2 text-xs text-muted" aria-label="招呼语优化原因">
               {issues.map(issue => (
-                <span key={issue} className="rounded-md bg-surface px-2 py-0.5">
+                <span key={issue} className="rounded-full bg-surface-muted px-2.5 py-0.5">
                   {issue}
                 </span>
               ))}
@@ -132,9 +132,9 @@ export function GreetingReviewCard({
           {hasPreview ? (
             <div className="grid gap-3 md:grid-cols-2">
               <div
-                className={`rounded-md border p-3 ${
+                className={`rounded-xl border p-4 ${
                   job.greeting_selection === 'original'
-                    ? 'border-primary ring-1 ring-inset ring-primary'
+                    ? 'border-primary-solid ring-1 ring-inset ring-primary-solid'
                     : 'border-card-border'
                 }`}
               >
@@ -151,9 +151,9 @@ export function GreetingReviewCard({
                 </Button>
               </div>
               <div
-                className={`rounded-md border p-3 ${
+                className={`rounded-xl border p-4 ${
                   job.greeting_selection === 'optimized' || job.greeting_selection === 'auto_optimized'
-                    ? 'border-primary ring-1 ring-inset ring-primary'
+                    ? 'border-primary-solid ring-1 ring-inset ring-primary-solid'
                     : 'border-card-border'
                 }`}
               >
@@ -170,8 +170,8 @@ export function GreetingReviewCard({
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-card-border bg-surface p-3">
-              <div className="text-[11px] font-semibold text-muted">当前版本</div>
+            <div className="rounded-xl bg-surface p-4">
+              <div className="text-xs text-muted">当前版本</div>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground">
                 {job.greeting || '招呼语已生成，等待发送。'}
               </p>
@@ -179,15 +179,15 @@ export function GreetingReviewCard({
           )}
 
           {hasPreview && !needsSelection && (
-            <div className="rounded-md border-l-[3px] border-primary bg-surface px-3 py-2.5" aria-label="最终发送版本">
+            <div className="rounded-xl bg-secondary px-4 py-3" aria-label="最终发送版本">
               <div className="text-xs text-muted">将发送</div>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground">{job.greeting}</p>
             </div>
           )}
 
           {editing && (
-            <div className="rounded-xl border border-card-border bg-surface p-3">
-              <label className="text-xs font-semibold text-foreground" htmlFor={`greeting-edit-${job.id}`}>
+            <div className="rounded-xl bg-surface p-4">
+              <label className="text-[13px] font-medium text-foreground" htmlFor={`greeting-edit-${job.id}`}>
                 手动编辑最终版本
               </label>
               <textarea
@@ -195,7 +195,7 @@ export function GreetingReviewCard({
                 value={draft}
                 maxLength={300}
                 onChange={event => setDraft(event.target.value)}
-                className="mt-2 min-h-24 w-full resize-y rounded-md border border-input bg-card p-3 text-sm leading-6 text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                className="mt-2 min-h-24 w-full resize-y rounded-xl border border-input bg-card p-3 text-sm leading-6 text-foreground outline-none transition-shadow focus:border-ring focus:ring-[3px] focus:ring-ring/25"
               />
               <div className="mt-2 flex items-center justify-between gap-3">
                 <span className="text-xs text-muted">{draft.length}/300</span>

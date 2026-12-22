@@ -35,11 +35,11 @@ export function SendWindowsInput({ value, onChange }: { value: unknown; onChange
     {rows.map((item, index) => {
       const match = typeof item === 'string' ? windowPattern.exec(item) : null
       const parts = typeof item === 'string' ? item.split('-').map(part => part.trim()) : ['', '']
-      return <div key={index} className="flex flex-wrap items-end gap-2 rounded-md border border-card-border p-3">
-        <label className="flex-1 min-w-32 text-xs text-muted">开始时间
+      return <div key={index} className="flex flex-wrap items-end gap-2 rounded-xl bg-surface p-3">
+        <label className="min-w-32 flex-1 text-xs text-muted [&>input]:mt-1">开始时间
           <Input type="time" step={60} aria-label={`时间段 ${index + 1} 开始时间`} value={match?.[1] ?? parts[0] ?? ''} onChange={event => update(index, 0, event.target.value)} />
         </label>
-        <label className="flex-1 min-w-32 text-xs text-muted">结束时间
+        <label className="min-w-32 flex-1 text-xs text-muted [&>input]:mt-1">结束时间
           <Input type="time" step={60} aria-label={`时间段 ${index + 1} 结束时间`} value={match?.[2] ?? parts[1] ?? ''} onChange={event => update(index, 1, event.target.value)} />
         </label>
         <Button type="button" variant="ghost" size="sm" aria-label={`删除时间段 ${index + 1}`} onClick={() => onChange(rows.filter((_, row) => row !== index))}>
@@ -49,7 +49,7 @@ export function SendWindowsInput({ value, onChange }: { value: unknown; onChange
     })}
     <Button type="button" variant="secondary" size="sm" onClick={() => onChange([...rows, '-'])}>添加时间段</Button>
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-    {!rows.length && <p role="alert" className="text-xs text-danger">未设置时间窗口：兼容旧配置，将不限制发送时间，也没有每日窗口截止时间。建议添加时间段。</p>}
-    <p className="text-xs text-muted">按本机时间执行，包含开始时间、不包含结束时间。窗口之间暂停发送，后台任务在当天最后一个窗口结束时停止。</p>
+    {!rows.length && <p role="alert" className="text-xs text-danger">未设置时间窗口：兼容旧配置，将不限制发送时间，后台任务也不会在当天结束时自动停止。建议添加时间段。</p>}
+    <p className="text-xs text-muted">按本机时间执行，包含开始时间、不包含结束时间。窗口外不发送，仍可评分和检查 HR 回复；BOSS 和实习僧也能采集，智联、51job、猎聘的采集只在窗口内进行。全流程和监测任务当天 24:00 自动停止。</p>
   </div>
 }

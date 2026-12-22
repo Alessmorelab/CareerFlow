@@ -183,7 +183,7 @@ export function ResumeUploadSection({ currentResumePath = '', updateConfig }: Re
 
   return (
     <div>
-      <label className="mb-2 block text-xs text-foreground">简历文件</label>
+      <label className="mb-1.5 block text-[13px] font-medium text-foreground">简历文件</label>
       {resumeInfo ? (
         <ResumeFileCard
           info={resumeInfo}
@@ -197,7 +197,7 @@ export function ResumeUploadSection({ currentResumePath = '', updateConfig }: Re
         />
       ) : (
         <label
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 transition-colors hover:border-primary/50 hover:bg-surface ${
+          className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 transition-colors hover:border-ring hover:bg-secondary/40 ${
             resumeDragActive ? 'border-primary bg-surface' : 'border-card-border'
           }`}
           onDragEnter={handleResumeDragOver}
@@ -205,7 +205,7 @@ export function ResumeUploadSection({ currentResumePath = '', updateConfig }: Re
           onDragLeave={handleResumeDragLeave}
           onDrop={handleResumeDrop}
         >
-          <Upload className="mb-2 h-6 w-6 text-muted" />
+          <Upload className="mb-3 h-7 w-7 text-primary" />
           <span className="text-sm text-muted">拖拽或点击上传 (.md、.docx、.pdf)</span>
           <input type="file" accept=".md,.docx,.pdf,application/pdf" onChange={handleResumeUpload} className="hidden" />
         </label>

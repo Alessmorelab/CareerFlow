@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface MultiSelectOption {
@@ -49,22 +50,22 @@ export function MultiSelect({ value, options, placeholder, onChange, className, 
       <summary
         ref={triggerRef}
         className={cn(
-          'flex h-9 w-full cursor-pointer list-none items-center justify-between rounded-md border border-card-border bg-card px-3 py-1 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 [&::-webkit-details-marker]:hidden',
-          compact && 'h-7 px-2 text-xs',
+          'flex h-9 w-full cursor-pointer list-none items-center justify-between rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground transition-shadow focus:border-ring focus:outline-none focus:ring-[3px] focus:ring-ring/25 [&::-webkit-details-marker]:hidden',
+          compact && 'h-8 px-2.5 text-[13px]',
         )}
         title={selectedLabels.length > 0 ? selectedLabels.join('、') : placeholder}
       >
         <span className="truncate">{summary}</span>
-        <span className="ml-2 text-muted">⌄</span>
+        <ChevronDown className="ml-2 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
       </summary>
-      <div className="absolute z-20 mt-1 max-h-64 w-full min-w-36 overflow-y-auto rounded-md border border-card-border bg-card p-1 shadow-xl">
-        <div className="flex items-center gap-2 border-b border-card-border px-2 py-1.5 text-xs font-semibold text-foreground">
+      <div className="absolute z-20 mt-1.5 max-h-64 w-full min-w-36 overflow-y-auto rounded-xl border border-card-border bg-popover p-1.5 shadow-float motion-safe:animate-fade-in">
+        <div className="flex items-center gap-2 mb-1 border-b border-card-border px-2 pb-2 pt-1 text-xs font-medium text-foreground">
           <label className="flex cursor-pointer items-center gap-2 hover:text-primary">
             <input
               type="checkbox"
               checked={allSelected}
               onChange={() => onChange(allSelected ? [] : options.map(option => option.value))}
-              className="h-3.5 w-3.5 accent-primary"
+              className="h-3.5 w-3.5"
             />
             <span>全选</span>
           </label>
@@ -73,13 +74,13 @@ export function MultiSelect({ value, options, placeholder, onChange, className, 
           )}
         </div>
         {options.map(option => (
-          <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-foreground hover:bg-surface">
+          <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-foreground hover:bg-surface-muted">
             <input
               type="checkbox"
               aria-label={option.label}
               checked={value.includes(option.value)}
               onChange={() => onChange(value.includes(option.value) ? value.filter(item => item !== option.value) : [...value, option.value])}
-              className="h-3.5 w-3.5 accent-primary"
+              className="h-3.5 w-3.5"
             />
             <span>{option.label}</span>
           </label>

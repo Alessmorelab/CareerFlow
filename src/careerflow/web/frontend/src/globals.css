@@ -5,129 +5,145 @@
 :root {
   color-scheme: light;
 
-  /* 纸面与墨色：灰白纸底、墨黑正文，只留一种强调色 */
-  --background: 80 12% 95%;
-  --foreground: 150 9% 13%;
+  /* 浅灰底、白卡片、近黑正文；层次靠明度和留白，不靠粗边框 */
+  --background: 240 11% 96%;
+  --foreground: 240 3% 12%;
   --card: 0 0% 100%;
-  --card-foreground: 150 9% 13%;
-  --surface: 90 14% 97%;
-  --surface-muted: 90 10% 92%;
+  --card-foreground: 240 3% 12%;
+  --surface: 240 11% 97%;
+  --surface-muted: 240 9% 93%;
+  --sidebar: 240 9% 94%;
   --popover: 0 0% 100%;
-  --popover-foreground: 150 9% 13%;
+  --popover-foreground: 240 3% 12%;
 
-  /* 邮政绿：唯一的强调色，用于主操作、当前导航与焦点 */
-  --primary: 162 70% 22%;
+  /* 唯一的强调色：系统蓝。primary 用于文字、图标和进度；primary-solid 是承载白字的填充色 */
+  --primary: 210 100% 42%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 150 25% 92%;
-  --secondary-foreground: 150 9% 13%;
-  --muted: 147 5% 38%;
-  --muted-foreground: 147 5% 38%;
-  --accent: 150 25% 92%;
-  --accent-foreground: 162 70% 20%;
+  --primary-solid: 210 100% 44%;
+  --secondary: 211 100% 95%;
+  --secondary-foreground: 240 3% 12%;
+  --muted: 240 2% 41%;
+  --muted-foreground: 240 2% 41%;
+  --accent: 211 100% 95%;
+  --accent-foreground: 210 100% 37%;
 
-  /* 状态色：绿 = 已投递/成功，赭 = 待处理，印章红 = 失败/危险 */
-  --success-soft: 150 25% 92%;
-  --success-border: 149 24% 78%;
-  --success: 162 70% 24%;
-  --success-strong: 162 72% 18%;
-  --warning-soft: 42 59% 91%;
-  --warning-border: 41 55% 75%;
-  --warning: 37 87% 30%;
-  --warning-strong: 35 88% 24%;
-  --danger-soft: 7 53% 94%;
-  --danger-border: 7 48% 81%;
-  --danger: 5 61% 44%;
-  --danger-strong: 5 64% 36%;
-  --danger-solid: 5 61% 44%;
+  /* 状态色：绿 = 已投递/成功，橙 = 等你处理，红 = 失败/危险 */
+  --success-soft: 136 48% 93%;
+  --success-border: 136 38% 78%;
+  --success: 138 60% 29%;
+  --success-strong: 139 66% 22%;
+  --success-solid: 135 59% 45%;
+  --warning-soft: 36 100% 93%;
+  --warning-border: 35 86% 78%;
+  --warning: 28 100% 34%;
+  --warning-strong: 26 100% 27%;
+  --warning-solid: 35 100% 50%;
+  --danger-soft: 356 100% 96%;
+  --danger-border: 356 84% 86%;
+  --danger: 354 92% 42%;
+  --danger-strong: 354 92% 35%;
+  --danger-solid: 355 80% 48%;
   --danger-solid-foreground: 0 0% 100%;
 
-  /* 其余旧色名统一收敛为中性墨色，避免彩虹徽章 */
-  --info-soft: 90 10% 92%;
-  --info-border: 108 7% 80%;
-  --info: 150 9% 20%;
-  --info-strong: 150 9% 13%;
-  --cyan-soft: 150 25% 92%;
-  --cyan-border: 149 24% 78%;
-  --cyan: 162 70% 24%;
-  --sky-soft: 90 10% 92%;
-  --sky-border: 108 7% 80%;
-  --sky: 150 9% 24%;
-  --purple-soft: 90 10% 92%;
-  --purple-border: 108 7% 80%;
-  --purple: 150 9% 20%;
-  --star: 37 87% 40%;
+  /* 其余旧色名统一收敛为中性灰，避免彩虹徽章 */
+  --info-soft: 240 9% 93%;
+  --info-border: 240 6% 83%;
+  --info: 240 3% 24%;
+  --info-strong: 240 3% 12%;
+  --cyan-soft: 211 100% 95%;
+  --cyan-border: 211 80% 84%;
+  --cyan: 210 100% 37%;
+  --sky-soft: 240 9% 93%;
+  --sky-border: 240 6% 83%;
+  --sky: 240 3% 28%;
+  --purple-soft: 240 9% 93%;
+  --purple-border: 240 6% 83%;
+  --purple: 240 3% 24%;
+  --star: 40 100% 46%;
 
-  /* 描边与焦点 */
-  --border: 108 7% 86%;
-  --input: 108 7% 80%;
-  --ring: 162 70% 22%;
+  /* 描边与焦点：border 是发丝线，input 是可输入控件，control 是勾选框 */
+  --border: 240 6% 90%;
+  --input: 240 5% 82%;
+  --control: 240 2% 54%;
+  --ring: 210 100% 48%;
 
-  /* 滚动条 */
-  --scrollbar-track: 80 12% 95%;
-  --scrollbar-thumb: 108 6% 78%;
-  --scrollbar-thumb-hover: 147 5% 55%;
+  --scrollbar-thumb: 240 3% 76%;
+  --scrollbar-thumb-hover: 240 2% 58%;
 
-  --radius: 6px;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.03), 0 4px 16px -4px rgb(0 0 0 / 0.05);
+  --shadow-float: 0 12px 40px -8px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.06);
+  --shadow-sheet: 0 32px 80px -16px rgb(0 0 0 / 0.32), 0 4px 16px rgb(0 0 0 / 0.08);
+
+  --radius: 12px;
 }
 
 .dark {
   color-scheme: dark;
 
-  --background: 150 10% 8%;
-  --foreground: 135 8% 90%;
-  --card: 144 9% 11%;
-  --card-foreground: 135 8% 90%;
-  --surface: 150 8% 9.5%;
-  --surface-muted: 140 8% 15%;
-  --popover: 144 9% 12%;
-  --popover-foreground: 135 8% 90%;
+  /* 深色下层级反过来：越靠近用户的面越亮 */
+  --background: 240 4% 6%;
+  --foreground: 240 11% 96%;
+  --card: 240 3% 11%;
+  --card-foreground: 240 11% 96%;
+  --surface: 240 3% 14%;
+  --surface-muted: 240 3% 18%;
+  --sidebar: 240 4% 9%;
+  --popover: 240 3% 14%;
+  --popover-foreground: 240 11% 96%;
 
-  --primary: 154 41% 55%;
-  --primary-foreground: 150 10% 8%;
-  --secondary: 152 25% 14%;
-  --secondary-foreground: 135 8% 90%;
-  --muted: 144 5% 61%;
-  --muted-foreground: 144 5% 61%;
-  --accent: 152 25% 14%;
-  --accent-foreground: 154 45% 65%;
+  --primary: 209 100% 61%;
+  --primary-foreground: 0 0% 100%;
+  --primary-solid: 210 100% 44%;
+  --secondary: 211 60% 17%;
+  --secondary-foreground: 240 11% 96%;
+  --muted: 240 3% 64%;
+  --muted-foreground: 240 3% 64%;
+  --accent: 211 60% 17%;
+  --accent-foreground: 209 100% 72%;
 
-  --success-soft: 152 25% 14%;
-  --success-border: 151 24% 23%;
-  --success: 154 41% 58%;
-  --success-strong: 154 45% 70%;
-  --warning-soft: 42 37% 12%;
-  --warning-border: 42 47% 23%;
-  --warning: 39 65% 58%;
-  --warning-strong: 40 70% 70%;
-  --danger-soft: 6 28% 14%;
-  --danger-border: 6 35% 26%;
-  --danger: 5 70% 66%;
-  --danger-strong: 5 75% 76%;
-  --danger-solid: 5 58% 48%;
+  --success-soft: 137 40% 13%;
+  --success-border: 137 34% 24%;
+  --success: 135 60% 56%;
+  --success-strong: 135 62% 68%;
+  --success-solid: 135 64% 50%;
+  --warning-soft: 33 52% 13%;
+  --warning-border: 34 52% 25%;
+  --warning: 36 100% 57%;
+  --warning-strong: 37 100% 70%;
+  --warning-solid: 36 100% 52%;
+  --danger-soft: 356 42% 15%;
+  --danger-border: 356 42% 30%;
+  --danger: 3 100% 68%;
+  --danger-strong: 3 100% 78%;
+  --danger-solid: 355 72% 48%;
   --danger-solid-foreground: 0 0% 100%;
 
-  --info-soft: 140 8% 15%;
-  --info-border: 146 7% 24%;
-  --info: 135 8% 84%;
-  --info-strong: 135 8% 92%;
-  --cyan-soft: 152 25% 14%;
-  --cyan-border: 151 24% 23%;
-  --cyan: 154 41% 58%;
-  --sky-soft: 140 8% 15%;
-  --sky-border: 146 7% 24%;
-  --sky: 135 8% 80%;
-  --purple-soft: 140 8% 15%;
-  --purple-border: 146 7% 24%;
-  --purple: 135 8% 84%;
-  --star: 39 65% 58%;
+  --info-soft: 240 3% 20%;
+  --info-border: 240 2% 28%;
+  --info: 240 6% 84%;
+  --info-strong: 240 11% 96%;
+  --cyan-soft: 211 60% 17%;
+  --cyan-border: 211 50% 30%;
+  --cyan: 209 100% 72%;
+  --sky-soft: 240 3% 20%;
+  --sky-border: 240 2% 28%;
+  --sky: 240 5% 80%;
+  --purple-soft: 240 3% 20%;
+  --purple-border: 240 2% 28%;
+  --purple: 240 6% 84%;
+  --star: 42 100% 56%;
 
-  --border: 146 7% 19%;
-  --input: 146 7% 25%;
-  --ring: 154 41% 55%;
+  --border: 240 3% 19%;
+  --input: 240 2% 29%;
+  --control: 240 2% 50%;
+  --ring: 209 100% 61%;
 
-  --scrollbar-track: 150 10% 8%;
-  --scrollbar-thumb: 146 6% 24%;
-  --scrollbar-thumb-hover: 146 6% 34%;
+  --scrollbar-thumb: 240 2% 30%;
+  --scrollbar-thumb-hover: 240 2% 42%;
+
+  --shadow-card: none;
+  --shadow-float: 0 16px 48px -8px rgb(0 0 0 / 0.65);
+  --shadow-sheet: 0 32px 96px -16px rgb(0 0 0 / 0.85);
 }
 
 * {
@@ -137,17 +153,10 @@
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
-  font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   font-size: 14px;
-  line-height: 1.6;
-  font-feature-settings: 'tnum' 0;
-}
-
-/* 数字统一用 DIN 系字形（macOS: DIN Alternate；Windows: Bahnschrift），等宽对齐，像表单与票据上的数字 */
-.tabular-nums {
-  font-family: 'DIN Alternate', Bahnschrift, 'DIN 2014', 'Roboto Condensed', system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
 }
 
 :focus-visible {
@@ -155,24 +164,71 @@ body {
 }
 
 ::selection {
-  background: hsl(var(--primary) / 0.18);
+  background: hsl(var(--primary) / 0.2);
 }
 
-/* Scrollbar styling */
+@layer base {
+  /* 勾选框：圆角方块 + 白色对勾；高对比度模式下交还给系统绘制 */
+  input[type='checkbox'] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 1.5px solid hsl(var(--control));
+    border-radius: 5px;
+    background: hsl(var(--card)) center / 78% no-repeat;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  input[type='checkbox']:checked {
+    border-color: hsl(var(--primary-solid));
+    background-color: hsl(var(--primary-solid));
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='m2.4 6.3 2.4 2.4 4.8-5.2' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  input[type='checkbox'].accent-danger:checked {
+    border-color: hsl(var(--danger-solid));
+    background-color: hsl(var(--danger-solid));
+  }
+  input[type='checkbox']:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  input[type='checkbox']:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+}
+@media (forced-colors: active) {
+  input[type='checkbox'] {
+    appearance: auto;
+  }
+}
+
+/* 下拉框右侧的上下箭头；写在工具类之后，避免被 px-* 盖掉右侧留白 */
+select.select-chevron {
+  padding-right: 1.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14' fill='none' stroke='%2386868b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 5 3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E");
+  background-position: right 0.65rem center;
+  background-repeat: no-repeat;
+  background-size: 9px 12px;
+}
+
+/* 滚动条：没有轨道，只留一条细滑块 */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: hsl(var(--scrollbar-track));
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
   background: hsl(var(--scrollbar-thumb));
-  border-radius: 4px;
-  border: 2px solid hsl(var(--scrollbar-track));
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--scrollbar-thumb-hover));
+  background-color: hsl(var(--scrollbar-thumb-hover));
 }
 
 /* Keep labels mounted so the rail resizes without text reflow or abrupt removal. */
@@ -188,10 +244,6 @@ body {
     transform: translateX(-6px);
   }
   .sidebar[data-collapsed="true"] .sidebar-label { visibility: visible; }
-  .sidebar[data-collapsed="true"] .sidebar-logo:hover .sidebar-logo-mark,
-  .sidebar[data-collapsed="true"] .sidebar-logo:focus-visible .sidebar-logo-mark { opacity: 0; }
-  .sidebar[data-collapsed="true"] .sidebar-logo:hover .sidebar-expand,
-  .sidebar[data-collapsed="true"] .sidebar-logo:focus-visible .sidebar-expand { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar-label, .sidebar-collapse { transition: none; }

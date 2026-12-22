@@ -11,15 +11,15 @@ const steps = [
 export function PipelineFlow() {
   return (
     <section>
-      <h2 className="text-[15px] font-semibold text-foreground">它是怎么工作的</h2>
-      <ol className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
+      <h2 className="text-[19px] font-semibold leading-7 tracking-tight text-foreground">它是怎么工作的</h2>
+      <ol className="mt-4 grid grid-cols-2 gap-x-6 gap-y-6 rounded-2xl border border-card-border bg-card p-6 shadow-card sm:grid-cols-3 lg:grid-cols-6">
         {steps.map((step, i) => (
-          <li key={step.label} className="border-t-2 border-card-border pt-2.5 first:border-primary">
-            <div className="text-sm font-semibold text-foreground">
-              <span className="mr-1.5 tabular-nums text-muted">{i + 1}</span>
-              {step.label}
-            </div>
-            <p className="mt-0.5 text-[13px] leading-5 text-muted">{step.desc}</p>
+          <li key={step.label}>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-secondary text-[13px] font-semibold tabular-nums text-accent-foreground">
+              {i + 1}
+            </span>
+            <div className="mt-3 text-[15px] font-semibold text-foreground">{step.label}</div>
+            <p className="mt-1 text-[13px] leading-5 text-muted">{step.desc}</p>
           </li>
         ))}
       </ol>

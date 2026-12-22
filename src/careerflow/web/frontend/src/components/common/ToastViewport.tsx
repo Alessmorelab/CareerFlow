@@ -9,10 +9,10 @@ const ICON_MAP: Record<ToastItem['type'], typeof Info> = {
 }
 
 const STYLE_MAP: Record<ToastItem['type'], string> = {
-  success: 'border-card-border border-l-success bg-card text-foreground [&_.toast-icon]:text-success',
-  error: 'border-card-border border-l-danger bg-card text-foreground [&_.toast-icon]:text-danger',
-  warning: 'border-card-border border-l-warning bg-card text-foreground [&_.toast-icon]:text-warning',
-  info: 'border-card-border bg-card text-foreground [&_.toast-icon]:text-muted',
+  success: '[&_.toast-icon]:text-success',
+  error: '[&_.toast-icon]:text-danger',
+  warning: '[&_.toast-icon]:text-warning',
+  info: '[&_.toast-icon]:text-primary',
 }
 
 export function ToastViewport() {
@@ -33,9 +33,9 @@ export function ToastViewport() {
           <div
             key={item.id}
             role={item.type === 'error' ? 'alert' : 'status'}
-            className={`pointer-events-auto flex items-start gap-3 rounded-md border border-l-[3px] p-3.5 shadow-lg transition-all ${STYLE_MAP[item.type]}`}
+            className={`pointer-events-auto flex items-start gap-3 rounded-2xl border border-card-border bg-popover/90 p-4 text-foreground shadow-float backdrop-blur-xl motion-safe:animate-sheet-in ${STYLE_MAP[item.type]}`}
           >
-            <Icon className="toast-icon mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <Icon className="toast-icon mt-px h-[18px] w-[18px] shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold leading-5 text-foreground">{item.title}</div>
               {item.description && (
@@ -46,7 +46,7 @@ export function ToastViewport() {
               type="button"
               onClick={() => removeToast(item.id)}
               aria-label="关闭通知"
-              className="rounded-md p-1 text-muted transition-colors hover:bg-surface hover:text-foreground"
+              className="-mr-1 -mt-1 rounded-full p-1.5 text-muted transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>

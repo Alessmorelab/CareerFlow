@@ -181,7 +181,8 @@ describe('OutreachPage', () => {
     renderOutreach()
     expect(await screen.findByText(/澄明科技 · 后端实习生/)).toBeTruthy()
     expect(screen.getByText('实习僧 · 只读')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '确认回复' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '确认发送' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '我已手动回复' })).toBeNull()
     expect(screen.queryByRole('button', { name: '重试生成简历' })).toBeNull()
 
     const openPlatformBtn = screen.getByRole('button', { name: '打开原平台' }) as HTMLButtonElement
@@ -192,5 +193,103 @@ describe('OutreachPage', () => {
       '_blank',
       'noopener,noreferrer',
     )
+  })
+
+  function stubPendingReply(reply: () => Response, resolved = false) {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/history/401/reply' && init?.method === 'POST') return reply()
+      if (url.startsWith('/api/history?')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 401,
+              job_id: 'job-401',
+              platform: 'boss',
+              job_title: '后端工程师',
+              title: '后端工程师',
+              company: '甲公司',
+              hr_name: '张女士',
+              action: 'reply_pending',
+              category: 'pending_reply',
+              sender: 'ai',
+              detail: '',
+              detail_payload: { schema: 'reply_pending.v1', hr_question: '方便聊聊吗', ai_reply: '可以的' },
+              messages: [
+                { sender: 'hr', text: '方便聊聊吗', timestamp: '2026-12-05 02:05:00' },
+                { sender: 'ai', text: '可以的', timestamp: '2026-12-05 02:05:00' },
+              ],
+              resolved,
+              created_at: '2026-12-05 02:05:00',
+            },
+          ],
+          total: 1,
+          limit: 20,
+          offset: 0,
+        })
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const replies = () =>
+      fetchMock.mock.calls
+        .filter(([url]) => String(url) === '/api/history/401/reply')
+        .map(([, init]) => JSON.parse(String(init?.body)))
+    return replies
+  }
+
+  it('sends a reply only after the text and recipient are confirmed', async () => {
+    const replies = stubPendingReply(() => jsonResponse({ success: true, sent: true, message: '回复已发送。' }))
+    renderOutreach()
+
+    const draft = (await screen.findByLabelText(/建议回复/)) as HTMLTextAreaElement
+    expect(draft.value).toBe('可以的')
+    fireEvent.change(draft, { target: { value: '可以，明天下午方便' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认发送' }))
+
+    const dialog = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'))
+    expect(dialog.textContent).toContain('甲公司 · 张女士')
+    expect(dialog.textContent).toContain('可以，明天下午方便')
+    expect(replies()).toEqual([])
+
+    fireEvent.click(Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === '确认发送')!)
+    expect(await screen.findByText('回复已发送。')).toBeTruthy()
+    expect(replies()).toEqual([{ message: '可以，明天下午方便', send: true }])
+  })
+
+  it('labels a draft as unsent, shows UTC records in local time, and offers no send once settled', async () => {
+    stubPendingReply(() => jsonResponse({}))
+    renderOutreach()
+    expect(await screen.findByText('AI 建议 · 未发送')).toBeTruthy()
+    expect(screen.queryByText('AI 自动')).toBeNull()
+    const local = new Date('2026-12-05T02:05:00Z')
+    const clock = [local.getHours(), local.getMinutes()].map(part => String(part).padStart(2, '0')).join(':')
+    expect(screen.getAllByText(new RegExp(`${clock}$`)).length).toBe(3)
+
+    cleanup()
+    stubPendingReply(() => jsonResponse({}), true)
+    renderOutreach('/outreach?category=all')
+    expect(await screen.findByText('AI 建议')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '确认发送' })).toBeNull()
+  })
+
+  it('records a reply made on BOSS without sending, and shows why a send was refused', async () => {
+    let refused = false
+    const replies = stubPendingReply(() =>
+      refused
+        ? jsonResponse({ error: '对话里最新的 HR 消息和这条建议对不上，没有发送。' }, 409)
+        : jsonResponse({ success: true, sent: false, message: '已记录为手动回复，CareerFlow 没有发送消息。' }),
+    )
+    renderOutreach()
+
+    fireEvent.click(await screen.findByRole('button', { name: '我已手动回复' }))
+    expect(await screen.findByText('已记录为手动回复，CareerFlow 没有发送消息。')).toBeTruthy()
+    expect(replies()).toEqual([{ message: '可以的', send: false }])
+
+    refused = true
+    fireEvent.click(screen.getByRole('button', { name: '确认发送' }))
+    const dialog = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'))
+    fireEvent.click(Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === '确认发送')!)
+    expect(await screen.findByText(/没有发送。/)).toBeTruthy()
   })
 })

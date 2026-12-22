@@ -356,19 +356,18 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4" role="dialog" aria-modal="true" aria-label="岗位采集">
-      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-card-border bg-card p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm motion-safe:animate-fade-in" role="dialog" aria-modal="true" aria-label="岗位采集">
+      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-card-border bg-popover p-6 md:p-7 shadow-sheet motion-safe:animate-sheet-in">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold tracking-[0.18em] text-primary">COLLECT JOBS</div>
-            <h2 className="mt-1 text-2xl font-semibold">{mode === 'full' ? '全流程采集设置' : '岗位采集'}</h2>
+            <h2 className="text-[22px] font-semibold leading-8 tracking-tight">{mode === 'full' ? '全流程采集设置' : '岗位采集'}</h2>
             <p className="mt-1 text-sm leading-6 text-muted">平台会按队列严格串行执行；每个平台只设置最大页数和排序。</p>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={starting} aria-label="关闭"><X className="h-5 w-5" /></Button>
+          <Button variant="ghost" size="icon" className="-mr-2 -mt-1" onClick={onClose} disabled={starting} aria-label="关闭"><X className="h-5 w-5" /></Button>
         </div>
 
-        {mode === 'collect' && <div className="mt-4 rounded-2xl border border-card-border bg-surface p-4">
-          <div className="text-sm font-semibold">继续未完成的 BOSS 采集</div>
+        {mode === 'collect' && <div className="mt-5 rounded-2xl bg-surface p-5">
+          <div className="text-[15px] font-semibold">继续未完成的 BOSS 采集</div>
           <p className="mt-1 text-xs leading-5 text-muted">沿用原任务的搜索条件，从中断页恢复；已完成的组合不再重复搜索。想查看最新岗位，请使用下方“重新采集”。</p>
           {resumableRuns.length > 0 ? <>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -384,11 +383,11 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         </div>}
 
         {activeTask?.progress?.platforms && (
-          <div className="mt-4 rounded-2xl border border-primary/20 bg-secondary p-4">
-            <div className="text-sm font-semibold text-primary">采集进行中</div>
+          <div className="mt-5 rounded-2xl bg-secondary p-5">
+            <div className="text-[15px] font-semibold text-accent-foreground">采集进行中</div>
             <div className="mt-3 grid gap-2 md:grid-cols-2">
               {Object.entries(activeTask.progress.platforms).map(([platform, state]) => (
-                <div key={platform} className="rounded-xl border border-card-border bg-card p-3 text-sm">
+                <div key={platform} className="rounded-xl bg-card p-4 text-sm">
                   <div className="flex items-center justify-between font-semibold"><span>{PLATFORM_LABELS[platform] || platform}</span><span>新增 {state.new}</span></div>
                   <div className="mt-1 text-xs text-muted">{state.status} · {state.city || '等待'} · {state.keyword || ''} · 第 {state.page || 0}/{state.max_pages || 0} 页</div>
                   <div className="mt-1 text-xs text-muted">扫描 {state.seen || 0} · 重复 {state.duplicate || 0} · 过滤 {state.filtered || 0} · 解析失败 {state.parse_failed || 0} · 保存失败 {state.save_failed || 0}</div>
@@ -422,29 +421,29 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
               platform === 'shixiseng' ||
               platformCities.some(city => city.name === NATIONWIDE_CITY)
             return (
-              <section key={platform} className={`rounded-2xl border p-4 ${draft.enabled ? 'border-primary/30 bg-surface' : 'border-card-border bg-card opacity-70'}`}>
+              <section key={platform} className={`rounded-2xl border p-5 ${draft.enabled ? 'border-card-border bg-surface' : 'border-card-border'}`}>
                 <div className="flex items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-lg font-semibold">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-[15px] font-semibold">
                     <input
                       type="checkbox"
                       checked={draft.enabled}
                       disabled={mode === 'full' && isReadonly}
                       onChange={event => togglePlatform(platform, event.target.checked)}
-                      className="h-4 w-4 accent-primary"
+                      className="h-[18px] w-[18px]"
                     />
                     {label}
                     {isReadonly && (
-                      <span className="rounded-[3px] bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info">
+                      <span className="rounded-full bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info">
                         只读采集
                       </span>
                     )}
                   </label>
-                  {draft.enabled && <div className="text-xs font-semibold text-primary">队列 {enabledOrder.indexOf(platform) + 1}</div>}
+                  {draft.enabled && <div className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-accent-foreground">队列 {enabledOrder.indexOf(platform) + 1}</div>}
                 </div>
                 {draft.enabled && <div className="mt-4 space-y-3">
-                  <label className="block text-xs font-semibold text-muted">关键词（逗号或换行分隔）<Input value={draft.keywords} onChange={event => updateDraft(platform, 'keywords', event.target.value)} placeholder="AI 产品经理, 产品运营" /></label>
+                  <label className="block text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 font-medium text-foreground">关键词（逗号或换行分隔）<Input value={draft.keywords} onChange={event => updateDraft(platform, 'keywords', event.target.value)} placeholder="AI 产品经理, 产品运营" /></label>
                   <div className="space-y-1.5">
-                    <div className="text-xs font-semibold text-muted">搜索城市</div>
+                    <div className="text-[13px] font-medium text-foreground">搜索城市</div>
                     <PlatformCityMultiSelect
                       platformLabel={PLATFORM_SHORT_LABELS[platform]}
                       options={platformCities}
@@ -461,21 +460,21 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
                           : '实习僧直接使用城市名称搜索，支持多选城市或单独选择「不限（全国）」。'}
                       </p>
                     ) : isReadonly ? (
-                      <div className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs text-muted">
-                        <div className="font-semibold text-foreground">平台城市编码</div>
+                      <div className="text-xs leading-5 text-muted">
+                        <div className="font-medium text-foreground">平台城市编码</div>
                         <p className="mt-1">
                           系统只使用已验证的{PLATFORM_SHORT_LABELS[platform]}城市编码，不会猜测。
                         </p>
                       </div>
                     ) : (
-                      <p className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs text-muted">
+                      <p className="text-xs leading-5 text-muted">
                         BOSS 城市编码由系统内置匹配，无需填写；可多选多个具体城市，或点击 <span className="font-semibold text-foreground">不限（全国）</span> 搜索全国岗位。
                       </p>
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="text-xs font-semibold text-muted">最大页数<Input type="number" min={1} max={10} value={draft.maxPages} onChange={event => updateDraft(platform, 'maxPages', event.target.value)} /></label>
-                    <label className="text-xs font-semibold text-muted">排序<Select value={draft.sort} onChange={event => updateDraft(platform, 'sort', event.target.value)}><option value="default">默认</option>{PLATFORM_META[platform].supportsNewestSort && <option value="newest">最新</option>}</Select></label>
+                    <label className="text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 font-medium text-foreground">最大页数<Input type="number" min={1} max={10} value={draft.maxPages} onChange={event => updateDraft(platform, 'maxPages', event.target.value)} /></label>
+                    <label className="text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 font-medium text-foreground">排序<Select value={draft.sort} onChange={event => updateDraft(platform, 'sort', event.target.value)}><option value="default">默认</option>{PLATFORM_META[platform].supportsNewestSort && <option value="newest">最新</option>}</Select></label>
                   </div>
                 </div>}
                 {!draft.enabled && mode === 'full' && isReadonly && <p className="mt-3 text-xs text-muted">当前只支持“岗位采集”，不进入发送全流程。</p>}
@@ -484,24 +483,24 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
           })}
         </div>
 
-        <div className="mt-4 rounded-2xl border border-card-border bg-surface p-4">
-          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-semibold">执行顺序</div><p className="mt-1 text-xs text-muted">平台串行采集；智联、前程无忧、猎聘与实习僧仅支持只读采集，暂不执行发送或监听。</p></div><div className="flex gap-2">{enabledOrder.map((platform, index) => <div key={platform} className="flex items-center gap-1 rounded-[3px] bg-card px-3 py-1 text-xs font-semibold text-primary"><span>{index + 1}. {PLATFORM_SHORT_LABELS[platform]}</span><button type="button" onClick={() => move(platform, -1)} disabled={index === 0} aria-label="上移"><ArrowUp className="h-3 w-3" /></button><button type="button" onClick={() => move(platform, 1)} disabled={index === enabledOrder.length - 1} aria-label="下移"><ArrowDown className="h-3 w-3" /></button></div>)}</div></div>
+        <div className="mt-5 rounded-2xl bg-surface p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-[15px] font-semibold">执行顺序</div><p className="mt-1 text-xs text-muted">平台串行采集；智联、前程无忧、猎聘与实习僧仅支持只读采集，暂不执行发送或监听。</p></div><div className="flex flex-wrap gap-2">{enabledOrder.map((platform, index) => <div key={platform} className="flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-[13px] font-medium text-accent-foreground"><span>{index + 1}. {PLATFORM_SHORT_LABELS[platform]}</span><button type="button" onClick={() => move(platform, -1)} disabled={index === 0} aria-label="上移"><ArrowUp className="h-3 w-3" /></button><button type="button" onClick={() => move(platform, 1)} disabled={index === enabledOrder.length - 1} aria-label="下移"><ArrowDown className="h-3 w-3" /></button></div>)}</div></div>
         </div>
 
         {drafts.boss.enabled && <section className="mt-4 border-t border-card-border pt-4">
-          <label className="flex items-center justify-between gap-3 text-sm font-semibold">城市低产切换<Switch aria-label="城市低产切换" checked={cityPolicy.enabled} onChange={enabled => setCityPolicy(p => ({ ...p, enabled }))} /></label>
+          <label className="flex items-center justify-between gap-3 text-[15px] font-medium">城市低产切换<Switch aria-label="城市低产切换" checked={cityPolicy.enabled} onChange={enabled => setCityPolicy(p => ({ ...p, enabled }))} /></label>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label className="text-xs text-muted">首次检查（分钟）<Input type="number" min={1} max={60} value={cityPolicy.warmup_minutes} onChange={e => setCityPolicy(p => ({ ...p, warmup_minutes: Number(e.target.value) }))} /></label>
-            <label className="text-xs text-muted">检查间隔（分钟）<Input type="number" min={1} max={30} value={cityPolicy.window_minutes} onChange={e => setCityPolicy(p => ({ ...p, window_minutes: Number(e.target.value) }))} /></label>
-            <label className="text-xs text-muted">窗口最低新增<Input type="number" min={1} max={1000} value={cityPolicy.min_new_jobs} onChange={e => setCityPolicy(p => ({ ...p, min_new_jobs: Number(e.target.value) }))} /></label>
+            <label className="text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 text-muted">首次检查（分钟）<Input type="number" min={1} max={60} value={cityPolicy.warmup_minutes} onChange={e => setCityPolicy(p => ({ ...p, warmup_minutes: Number(e.target.value) }))} /></label>
+            <label className="text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 text-muted">检查间隔（分钟）<Input type="number" min={1} max={30} value={cityPolicy.window_minutes} onChange={e => setCityPolicy(p => ({ ...p, window_minutes: Number(e.target.value) }))} /></label>
+            <label className="text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 text-muted">窗口最低新增<Input type="number" min={1} max={1000} value={cityPolicy.min_new_jobs} onChange={e => setCityPolicy(p => ({ ...p, min_new_jobs: Number(e.target.value) }))} /></label>
           </div>
         </section>}
         {mode === 'collect' && <section className="mt-4 border-t border-card-border pt-4">
-          <label className="flex items-center justify-between gap-3 text-sm font-semibold">持续采集<Switch aria-label="持续采集" checked={continuous} onChange={setContinuous} disabled={enabledOrder.join(',') !== 'boss'} /></label>
-          {continuous && <label className="mt-3 block text-xs text-muted">会话最长时长（小时）<Input type="number" min={1} max={24} value={durationHours} onChange={e => setDurationHours(Number(e.target.value))} /></label>}
+          <label className="flex items-center justify-between gap-3 text-[15px] font-medium">持续采集<Switch aria-label="持续采集" checked={continuous} onChange={setContinuous} disabled={enabledOrder.join(',') !== 'boss'} /></label>
+          {continuous && <label className="mt-3 block text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 text-muted">会话最长时长（小时）<Input type="number" min={1} max={24} value={durationHours} onChange={e => setDurationHours(Number(e.target.value))} /></label>}
         </section>}
-        <label className="mt-4 flex items-center justify-between border-t border-card-border py-4"><span className="text-sm font-semibold">{mode === 'full' ? '全流程自动评分' : continuous ? '会话结束后评分' : '采集后自动评分'}</span><Switch checked={mode === 'full' || autoScore} onChange={mode === 'full' ? () => undefined : setAutoScore} disabled={mode === 'full'} /></label>
-        {error && <div className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</div>}
+        <label className="mt-4 flex items-center justify-between border-t border-card-border py-4"><span className="text-[15px] font-medium">{mode === 'full' ? '全流程自动评分' : continuous ? '会话结束后评分' : '采集后自动评分'}</span><Switch checked={mode === 'full' || autoScore} onChange={mode === 'full' ? () => undefined : setAutoScore} disabled={mode === 'full'} /></label>
+        {error && <div className="mt-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger-strong">{error}</div>}
         <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={onClose} disabled={starting}>取消</Button><Button onClick={() => void start()} disabled={Boolean(activeTask) || starting}>{starting ? <span className="inline-flex items-center gap-2"><RefreshCw className="h-4 w-4 animate-spin" />启动中…</span> : mode === 'full' ? '开始全流程' : '重新采集'}</Button></div>
       </div>
     </div>

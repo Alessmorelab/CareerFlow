@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { HTMLAttributes } from 'react'
 
-// 状态标签：方角、无描边。只有三种颜色有含义：绿 = 已投递/已回复，赭 = 等你处理，红 = 失败或拒绝；其余一律中性。
+// 状态标签：胶囊形、无描边。只有三种颜色有含义：绿 = 已投递/已回复，橙 = 等你处理，红 = 失败或拒绝；其余一律中性。
 const neutral = 'bg-surface-muted text-muted'
 const strong = 'bg-surface-muted text-foreground'
 const good = 'bg-success-soft text-success-strong'
@@ -10,7 +10,7 @@ const todo = 'bg-warning-soft text-warning-strong'
 const bad = 'bg-danger-soft text-danger-strong'
 
 const badgeVariants = cva(
-  'inline-flex items-center whitespace-nowrap rounded-[3px] px-1.5 py-0.5 text-xs font-medium leading-4',
+  'inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium leading-4',
   {
     variants: {
       variant: {
@@ -30,6 +30,11 @@ const badgeVariants = cva(
         rejected: bad,
         error: bad,
         filtered: neutral,
+        scrape: neutral,
+        manual_sent: good,
+        hr_reply_detected: todo,
+        follow_up_skipped: neutral,
+        resume_failed: bad,
       },
     },
     defaultVariants: {

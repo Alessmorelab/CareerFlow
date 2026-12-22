@@ -1,8 +1,10 @@
+import { cn } from '@/lib/utils'
 import type { WorkbenchTask } from '@/hooks/useDashboard'
 
 interface ScoringProgressProps {
   metrics?: Record<string, number | string>
   status: string
+  className?: string
 }
 
 function count(value: number | string | undefined): number {
@@ -11,7 +13,7 @@ function count(value: number | string | undefined): number {
 }
 
 /** Counts processed jobs, including filtered and failed jobs, rather than API requests. */
-export function ScoringProgress({ metrics, status }: ScoringProgressProps) {
+export function ScoringProgress({ metrics, status, className }: ScoringProgressProps) {
   const total = count(metrics?.ai_total)
   const completed = total > 0 ? Math.min(count(metrics?.ai_completed), total) : 0
   const percent = total > 0 ? Math.floor(completed * 100 / total) : undefined
@@ -27,9 +29,9 @@ export function ScoringProgress({ metrics, status }: ScoringProgressProps) {
   const emptyText = ['running', 'stopping'].includes(status) ? '正在准备待评分岗位…' : '暂无评分计数'
 
   return (
-    <section className="mt-3 rounded-xl border border-card-border bg-surface px-3 py-3" aria-label="本轮 AI 评分进度">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-semibold">本轮 AI 评分 · {state}</span>
+    <section className={cn('mt-3 rounded-2xl bg-surface px-4 py-4', className)} aria-label="本轮 AI 评分进度">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+        <span className="font-medium">本轮 AI 评分 · {state}</span>
         <span className="tabular-nums text-muted">{total > 0 ? `已处理 ${completed} / ${total} · ${percent}%` : emptyText}</span>
       </div>
       <div
@@ -39,7 +41,7 @@ export function ScoringProgress({ metrics, status }: ScoringProgressProps) {
         aria-valuemax={100}
         aria-valuenow={percent}
         aria-valuetext={total > 0 ? `${state}，已处理 ${completed} / ${total} 个岗位，${percent}%` : `${state}，${emptyText}`}
-        className="mt-2 h-2 overflow-hidden rounded-full bg-secondary"
+        className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-surface-muted"
       >
         <div className={`h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none ${status === 'failed' ? 'bg-danger' : 'bg-primary'} ${percent === undefined && status === 'running' ? 'animate-pulse motion-reduce:animate-none' : ''}`} style={{ width: `${percent ?? (status === 'running' ? 15 : 0)}%` }} />
       </div>
@@ -53,8 +55,8 @@ export function ScoringProgress({ metrics, status }: ScoringProgressProps) {
   )
 }
 
-export function TaskScoringProgress({ task }: { task: WorkbenchTask | null }) {
+export function TaskScoringProgress({ task, className }: { task: WorkbenchTask | null; className?: string }) {
   if (!task || (task.mode !== 'score' && task.mode !== 'rescore'
     && task.metrics?.ai_total === undefined && task.progress?.outcome !== 'scoring')) return null
-  return <ScoringProgress metrics={task.metrics} status={task.status} />
+  return <ScoringProgress metrics={task.metrics} status={task.status} className={className} />
 }

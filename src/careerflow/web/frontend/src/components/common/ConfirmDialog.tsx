@@ -58,7 +58,7 @@ export function ConfirmDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm motion-safe:animate-fade-in backdrop-blur-sm motion-safe:animate-fade-in"
       onMouseDown={event => {
         if (event.target === event.currentTarget && !submitting) {
           closeConfirm(false)
@@ -70,14 +70,12 @@ export function ConfirmDialog() {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        className={`w-full max-w-md rounded-lg border border-card-border bg-card p-6 text-foreground shadow-xl ${
-          isDanger ? 'border-t-[3px] border-t-danger' : ''
-        }`}
+        className="w-full max-w-[420px] rounded-3xl border border-card-border bg-popover p-6 text-foreground shadow-sheet motion-safe:animate-sheet-in"
       >
         <div>
           <div className="min-w-0">
-            <h2 id={titleId} className="flex items-center gap-2 text-base font-semibold text-foreground">
-              {isDanger && <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />}
+            <h2 id={titleId} className="flex items-center gap-2 text-[17px] font-semibold leading-6 text-foreground">
+              {isDanger && <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-danger" aria-hidden="true" />}
               {dialog.title}
             </h2>
             <p id={descId} className="mt-2 whitespace-pre-line text-sm leading-6 text-muted">
@@ -90,7 +88,6 @@ export function ConfirmDialog() {
             ref={cancelBtnRef}
             type="button"
             variant="secondary"
-            size="sm"
             disabled={submitting}
             onClick={() => closeConfirm(false)}
           >
@@ -100,7 +97,6 @@ export function ConfirmDialog() {
             ref={confirmBtnRef}
             type="button"
             variant={isDanger ? 'destructive' : 'default'}
-            size="sm"
             disabled={submitting}
             onClick={() => void handleConfirm()}
           >

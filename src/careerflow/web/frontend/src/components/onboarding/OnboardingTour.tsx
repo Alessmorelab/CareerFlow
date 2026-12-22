@@ -189,8 +189,10 @@ export function OnboardingTour() {
       ? highlight.y + highlight.height + 12
       : Math.max(12, highlight.y - 212)
     : Math.max(12, viewport.height / 2 - 110)
+  // 镂空的圆角要和下面描边框的 rounded-xl（14px）一致，否则四角会露出直角。
+  const r = highlight ? Math.min(14, highlight.width / 2, highlight.height / 2) : 0
   const hole = highlight
-    ? `M${highlight.x} ${highlight.y}h${highlight.width}v${highlight.height}h-${highlight.width}z`
+    ? `M${highlight.x + r} ${highlight.y}h${highlight.width - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${highlight.height - 2 * r}a${r} ${r} 0 0 1 -${r} ${r}h-${highlight.width - 2 * r}a${r} ${r} 0 0 1 -${r} -${r}v-${highlight.height - 2 * r}a${r} ${r} 0 0 1 ${r} -${r}z`
     : ''
 
   return (
@@ -203,21 +205,21 @@ export function OnboardingTour() {
       >
         <path
           d={`M0 0H${viewport.width}V${viewport.height}H0z ${hole}`}
-          fill="rgba(15, 23, 42, 0.65)"
+          fill="rgba(0, 0, 0, 0.5)"
           fillRule="evenodd"
         />
       </svg>
       {highlight && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[51] rounded-md border-2 border-primary"
+          className="pointer-events-none fixed z-[51] rounded-xl border-2 border-primary"
           style={{ left: highlight.x, top: highlight.y, width: highlight.width, height: highlight.height }}
         />
       )}
       <div
         role="dialog"
         aria-label="交互引导"
-        className="fixed z-[52] rounded-lg border border-card-border bg-card p-4 text-foreground shadow-xl"
+        className="fixed z-[52] rounded-2xl border border-card-border bg-popover p-5 text-foreground shadow-sheet"
         style={{ top: tooltipTop, left: tooltipLeft, width: tooltipWidth }}
       >
         <div className="flex items-start justify-between gap-3">
@@ -228,12 +230,12 @@ export function OnboardingTour() {
             type="button"
             onClick={() => setIndex(null)}
             aria-label="退出引导"
-            className="rounded p-1 text-muted hover:bg-surface hover:text-foreground"
+            className="-mr-1.5 -mt-1.5 rounded-full p-1.5 text-muted transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <h2 className="mt-1 text-base font-semibold">{step.title}</h2>
+        <h2 className="mt-1 text-[17px] font-semibold">{step.title}</h2>
         <p className="mt-2 text-sm leading-6 text-muted">{step.body}</p>
         {!highlight && (
           <p className="mt-2 text-xs text-warning">
@@ -243,24 +245,24 @@ export function OnboardingTour() {
             </button>
           </p>
         )}
-        <div className="mt-4 flex items-center justify-between border-t border-card-border pt-3">
+        <div className="mt-5 flex items-center justify-between">
           <button
             type="button"
             onClick={() => setIndex(Math.max(0, index - 1))}
             disabled={index === 0}
-            className="inline-flex items-center gap-1 text-xs text-muted disabled:opacity-40"
+            className="inline-flex items-center gap-1 text-[13px] text-muted transition-colors hover:text-foreground disabled:opacity-40"
           >
             <ArrowLeft className="h-3 w-3" />
             上一步
           </button>
           {step.click ? (
-            <span className="text-xs font-semibold text-primary">请点击高亮位置</span>
+            <span className="text-[13px] font-medium text-primary">请点击高亮位置</span>
           ) : (
             <button
               type="button"
               onClick={next}
               disabled={step.waitForSave && savePending}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full bg-primary-solid px-4 py-1.5 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               下一步
               <ArrowRight className="h-3 w-3" />

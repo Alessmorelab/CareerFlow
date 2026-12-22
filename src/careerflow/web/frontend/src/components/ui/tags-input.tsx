@@ -40,19 +40,20 @@ export function TagsInput({ value, onChange, placeholder = '输入后按回车�
 
   return (
     <div className={cn(
-      'flex flex-wrap gap-1.5 min-h-[36px] p-2 rounded-md border border-card-border bg-card focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary',
+      'flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-card px-2 py-1.5 transition-shadow focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/25',
       className
     )}>
       {value.map((tag, i) => (
         <span
           key={i}
-          className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-primary"
+          className="inline-flex items-center gap-1 rounded-full bg-secondary py-0.5 pl-2.5 pr-1.5 text-[13px] font-medium text-accent-foreground"
         >
           {tag}
           <button
             type="button"
             onClick={() => removeTag(i)}
-            className="text-primary/70 hover:text-primary"
+            aria-label={`移除 ${tag}`}
+            className="rounded-full p-0.5 opacity-60 transition-opacity hover:opacity-100"
           >
             <X className="w-3 h-3" />
           </button>
@@ -64,7 +65,7 @@ export function TagsInput({ value, onChange, placeholder = '输入后按回车�
         onKeyDown={handleKeyDown}
         onBlur={commitInput}
         placeholder={value.length === 0 ? placeholder : ''}
-        className="flex-1 min-w-[80px] bg-transparent text-sm text-foreground placeholder:text-muted/60 outline-none"
+        className="flex-1 min-w-[80px] bg-transparent text-sm text-foreground px-1 placeholder:text-muted/80 outline-none"
       />
     </div>
   )

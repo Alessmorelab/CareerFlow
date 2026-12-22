@@ -18,7 +18,7 @@ export function ResumeRevealPanel({ visible, onToggle, label, children }: Resume
       </Button>
       {visible ? (
         <Card>
-          <CardContent className="p-3">{children}</CardContent>
+          <CardContent className="p-4 md:p-4">{children}</CardContent>
         </Card>
       ) : null}
     </div>

@@ -14,7 +14,7 @@ import type { Job } from '@/types/careerflow'
 import type { JobSortKey, JobSortOrder } from '@/hooks/useJobSearch'
 
 const ROW_ACTION =
-  'inline-flex items-center rounded-md px-2 py-1 text-xs text-muted transition-colors hover:bg-surface-muted hover:text-foreground'
+  'inline-flex items-center rounded-full px-2 py-1 text-[13px] text-muted transition-colors hover:bg-foreground/[0.06] hover:text-foreground'
 
 interface JobsTableProps {
   jobs: Job[]
@@ -121,7 +121,7 @@ export function JobsTable({
     <button
       type="button"
       onClick={() => onSortChange(key)}
-      className="inline-flex items-center gap-1 font-semibold hover:text-primary"
+      className="inline-flex items-center gap-1 rounded font-medium transition-colors hover:text-foreground"
       title={`按${label}排序`}
     >
       {label}
@@ -133,23 +133,23 @@ export function JobsTable({
 
   return (
     <Card>
-      <CardContent className="p-0">
+      <CardContent className="p-0 md:p-0">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="whitespace-nowrap border-b border-card-border text-xs text-muted [&>th]:font-normal">
-                <th className="w-10 px-3 py-2.5 text-center">
+                <th className="w-12 py-3 pl-5 pr-1 text-center">
                   <span className="sr-only">选择</span>
                 </th>
-                <th className="w-14 px-2 py-2.5 text-right">{sortableHeader('匹配', 'score')}</th>
-                <th className="px-4 py-2.5 text-left">职位 / 公司</th>
-                <th className="px-4 py-2.5 text-left">{sortableHeader('薪资', 'salary_min_k')}</th>
-                <th className="px-4 py-2.5 text-left">城市</th>
-                <th className="px-4 py-2.5 text-left">{sortableHeader('学历', 'education')}</th>
-                <th className="px-4 py-2.5 text-left">{sortableHeader('状态', 'status')}</th>
-                <th className="px-4 py-2.5 text-left">{sortableHeader('HR 活跃', 'hr_active_days')}</th>
-                <th className="px-4 py-2.5 text-left">{sortableHeader('采集', 'created_at')}</th>
-                {hasActions && <th className="px-3 py-2.5 text-right">操作</th>}
+                <th className="w-12 px-2 py-3 text-right">{sortableHeader('匹配', 'score')}</th>
+                <th className="px-2.5 py-3 text-left">职位 / 公司</th>
+                <th className="px-2.5 py-3 text-left">{sortableHeader('薪资', 'salary_min_k')}</th>
+                <th className="px-2.5 py-3 text-left">城市</th>
+                <th className="px-2.5 py-3 text-left">{sortableHeader('学历', 'education')}</th>
+                <th className="px-2.5 py-3 text-left">{sortableHeader('状态', 'status')}</th>
+                <th className="px-2.5 py-3 text-left">{sortableHeader('HR 活跃', 'hr_active_days')}</th>
+                <th className="px-2.5 py-3 text-left">{sortableHeader('采集', 'created_at')}</th>
+                {hasActions && <th className="py-3 pl-2.5 pr-5 text-right">操作</th>}
               </tr>
             </thead>
             <tbody>
@@ -170,21 +170,21 @@ export function JobsTable({
                     className="cursor-pointer border-b border-card-border align-top transition-colors last:border-b-0 hover:bg-surface"
                     onClick={() => onSelectJob?.(job)}
                   >
-                    <td className="px-3 py-3.5 text-center" onClick={event => event.stopPropagation()}>
+                    <td className="py-4 pl-5 pr-1 text-center" onClick={event => event.stopPropagation()}>
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(job.id)}
                         onChange={() => onToggleSelected(job.id)}
                         aria-label={`选择 ${job.company} ${job.title}`}
-                        className="h-4 w-4 accent-primary"
+                        className="h-[18px] w-[18px]"
                       />
                     </td>
-                    <td className="px-2 py-3 text-right">
-                      <span className={`text-xl leading-6 tabular-nums ${getScoreColor(job.score)}`}>
+                    <td className="px-2 py-3.5 text-right">
+                      <span className={`text-xl font-semibold leading-6 tracking-tight tabular-nums ${getScoreColor(job.score)}`}>
                         {job.score || '—'}
                       </span>
                     </td>
-                    <td className="min-w-[260px] max-w-[360px] px-4 py-3.5">
+                    <td className="min-w-[180px] max-w-[260px] px-2.5 py-4">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate font-semibold text-foreground">{job.title}</span>
                         <OutsourcingBadge job={job} />
@@ -192,7 +192,7 @@ export function JobsTable({
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
                         <span className="truncate text-foreground/80">{job.company}</span>
                         <span
-                          className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
                           title={isExternalPlatform ? '只读平台：在原平台手动投递' : undefined}
                         >
                           {getPlatformShortLabel(job.source_platform)}
@@ -201,11 +201,11 @@ export function JobsTable({
                         {job.company_size && <span className="hidden shrink-0 2xl:inline">{job.company_size}</span>}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 tabular-nums text-foreground">
+                    <td className="whitespace-nowrap px-2.5 py-4 tabular-nums text-foreground">
                       {job.salary || '-'}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted">{job.city || '未识别'}</td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-xs">
+                    <td className="whitespace-nowrap px-2.5 py-4 text-xs text-muted">{job.city || '未识别'}</td>
+                    <td className="whitespace-nowrap px-2.5 py-4 text-xs">
                       <div className="text-foreground">{job.education || '不限'}</div>
                       <div className="mt-0.5 text-muted">
                         {job.recruitment_type === 'campus'
@@ -218,15 +218,15 @@ export function JobsTable({
                         <div className="mt-0.5 text-warning">{job.employment_review}</div>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5">
+                    <td className="whitespace-nowrap px-2.5 py-4">
                       <Badge variant={statusVariant(job.status) as any}>{getStatusLabel(job.status)}</Badge>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted">{job.hr_active || '未知'}</td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-xs tabular-nums text-muted">
+                    <td className="whitespace-nowrap px-2.5 py-4 text-xs text-muted">{job.hr_active || '未知'}</td>
+                    <td className="whitespace-nowrap px-2.5 py-4 text-xs tabular-nums text-muted">
                       {timeAgo(job.created_at) || '-'}
                     </td>
                     {hasActions && (
-                      <td className="px-3 py-2.5" onClick={event => event.stopPropagation()}>
+                      <td className="py-3 pl-2.5 pr-4" onClick={event => event.stopPropagation()}>
                         <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">
                           {onSelectJob && (
                             <button
@@ -252,7 +252,7 @@ export function JobsTable({
                               type="button"
                               disabled={alreadySent}
                               onClick={() => onMarkManuallySent(job)}
-                              className="ml-1 inline-flex items-center rounded-md border border-primary px-2 py-1 text-xs font-medium text-primary hover:bg-secondary disabled:border-transparent disabled:bg-transparent disabled:text-success"
+                              className="ml-1 inline-flex items-center rounded-full bg-secondary px-2.5 py-1 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-80 disabled:bg-transparent disabled:text-success"
                             >
                               {alreadySent ? '已投' : '标记已投'}
                             </button>
@@ -279,7 +279,7 @@ export function JobsTable({
                             <button
                               type="button"
                               onClick={() => onSoftDelete(job)}
-                              className="rounded-md p-1.5 text-muted hover:bg-danger-soft hover:text-danger"
+                              className="rounded-full p-1.5 text-muted transition-colors hover:bg-danger-soft hover:text-danger"
                               aria-label={`将 ${job.company} ${job.title} 移入回收站`}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -294,7 +294,7 @@ export function JobsTable({
                                 if (status) onStatusChange(job, status)
                                 event.currentTarget.value = ''
                               }}
-                              className="ml-1 rounded-md border border-input bg-card px-1.5 py-1 text-xs text-foreground"
+                              className="select-chevron ml-1 h-7 appearance-none rounded-full border border-input bg-card px-2.5 text-xs text-foreground outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/25"
                             >
                               <option value="">状态…</option>
                               <option value="ready">待确认</option>
@@ -311,7 +311,7 @@ export function JobsTable({
               })}
               {!jobs.length && (
                 <tr>
-                  <td colSpan={hasActions ? 10 : 9} className="px-4 py-12 text-center text-sm text-muted">
+                  <td colSpan={hasActions ? 10 : 9} className="px-4 py-16 text-center text-sm text-muted">
                     {loading ? '正在读取岗位…' : '没有符合筛选条件的岗位。'}
                   </td>
                 </tr>
@@ -321,12 +321,12 @@ export function JobsTable({
         </div>
 
         {totalPages > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-3 border-t border-card-border px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-center gap-2 border-t border-card-border px-4 py-3.5 text-[13px]">
             <button
               type="button"
               onClick={() => onPageChange(0)}
               disabled={page === 0}
-              className="font-semibold text-muted transition hover:text-foreground disabled:opacity-30"
+              className="rounded-full px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-30"
             >
               首页
             </button>
@@ -334,11 +334,11 @@ export function JobsTable({
               type="button"
               onClick={() => onPageChange(Math.max(0, page - 1))}
               disabled={page === 0}
-              className="font-semibold text-muted transition hover:text-foreground disabled:opacity-30"
+              className="rounded-full px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-30"
             >
               上一页
             </button>
-            <label className="flex items-center gap-1 text-muted">
+            <label className="flex items-center gap-1.5 px-2 text-muted">
               第
               <input
                 type="number"
@@ -351,7 +351,7 @@ export function JobsTable({
                 }}
                 onBlur={jumpToPage}
                 aria-label="跳转页码"
-                className="w-14 rounded-md border border-input bg-card px-2 py-1 text-center tabular-nums text-foreground outline-none focus:border-primary"
+                className="w-14 rounded-md border border-input bg-card px-2 py-1 text-center tabular-nums text-foreground outline-none transition-shadow focus:border-ring focus:ring-[3px] focus:ring-ring/25"
               />
               页 / {totalPages} 页
             </label>
@@ -359,7 +359,7 @@ export function JobsTable({
               type="button"
               onClick={() => onPageChange(Math.min(totalPages - 1, page + 1))}
               disabled={page >= totalPages - 1}
-              className="font-semibold text-muted transition hover:text-foreground disabled:opacity-30"
+              className="rounded-full px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-30"
             >
               下一页
             </button>
@@ -367,7 +367,7 @@ export function JobsTable({
               type="button"
               onClick={() => onPageChange(totalPages - 1)}
               disabled={page >= totalPages - 1}
-              className="font-semibold text-muted transition hover:text-foreground disabled:opacity-30"
+              className="rounded-full px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-30"
             >
               尾页
             </button>

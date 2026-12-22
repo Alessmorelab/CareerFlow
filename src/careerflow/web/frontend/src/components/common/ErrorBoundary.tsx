@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-        <div role="alert" className="w-full max-w-md rounded-lg border border-card-border border-t-[3px] border-t-danger bg-card p-6">
+        <div role="alert" className="w-full max-w-md rounded-3xl border border-card-border bg-card p-6 shadow-card">
           <div>
             <div className="min-w-0">
               <h1 className="flex items-center gap-2 text-base font-semibold text-foreground">

@@ -128,7 +128,8 @@ function parseMonthlySalaryK(salary: string): [number, number] | null {
   return null
 }
 
-function parseCreatedAt(createdAt: string) {
+/** The API returns SQLite timestamps, which are UTC without a zone suffix. */
+export function parseCreatedAt(createdAt: string) {
   const value = (createdAt || '').trim()
   if (!value) return null
   const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value)

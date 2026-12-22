@@ -292,4 +292,191 @@ describe('JobsPage', () => {
     expect(externalLink.href).toBe('https://www.shixiseng.com/intern/inn_998877')
     expect(screen.queryByRole('button', { name: '标记已发送' })).toBeNull()
   })
+
+  it('generates and edits tailored resume directly from JobDetailDrawer even for read-only platforms', async () => {
+    let resumeState: {
+      status: string
+      markdown: string
+      has_resume: boolean
+      pdf_ready: boolean
+      image_url: string | null
+    } = {
+      status: 'missing',
+      markdown: '',
+      has_resume: false,
+      pdf_ready: false,
+      image_url: null,
+    }
+    const zhilianJob = {
+      id: 'job-zl-resume',
+      source_platform: 'zhilian',
+      company: '星海科技',
+      title: 'Python 后端工程师',
+      salary: '25-35K',
+      city: '杭州',
+      education: '本科',
+      recruitment_type: 'experienced',
+      score: 88,
+      score_reason: '后端匹配',
+      jd: '负责服务端开发',
+      greeting: '您好',
+      status: 'ready',
+      hr_name: '陈女士',
+      hr_title: 'HR',
+      hr_active: '今日活跃',
+      company_size: '100-499人',
+      company_industry: '互联网',
+      url: 'https://www.zhaopin.com/job/999',
+      created_at: '2026-12-05T08:00:00Z',
+    }
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/config/blocked-companies') return jsonResponse({ companies: [] })
+      if (url.startsWith('/api/jobs/search')) {
+        return jsonResponse({ items: [zhilianJob], total: 1, all_total: 1, city_options: ['杭州'] })
+      }
+      if (url === '/api/jobs/job-zl-resume') {
+        return jsonResponse({
+          ...zhilianJob,
+          resume_path: resumeState.has_resume ? '星海科技_Python_job-zl-resume.pdf' : '',
+        })
+      }
+      if (url === '/api/jobs/job-zl-resume/score-trace') {
+        return jsonResponse({ job_id: 'job-zl-resume', state: 'unavailable' })
+      }
+      if (url === '/api/jobs/job-zl-resume/outreach-resume') {
+        if (init?.method === 'PUT') {
+          const payload = JSON.parse(String(init.body))
+          resumeState = {
+            ...resumeState,
+            markdown: payload.markdown,
+            has_resume: true,
+            pdf_ready: true,
+          }
+          return jsonResponse({
+            success: true,
+            status: 'needs_review',
+            resume_path: '星海科技_Python_job-zl-resume.pdf',
+            pdf_ready: true,
+          })
+        }
+        return jsonResponse(resumeState)
+      }
+      if (url === '/api/jobs/job-zl-resume/resume/generate' && init?.method === 'POST') {
+        resumeState = {
+          status: 'needs_review',
+          markdown: '# 张三\n\n## 个人优势\nPython 后端开发',
+          has_resume: true,
+          pdf_ready: true,
+          image_url: '/api/jobs/job-zl-resume/outreach-resume/image',
+        }
+        return jsonResponse({
+          success: true,
+          resume_path: '星海科技_Python_job-zl-resume.pdf',
+          pdf_ready: true,
+          status: 'needs_review',
+          image_url: resumeState.image_url,
+        })
+      }
+      if (url === '/api/workbench') {
+        return jsonResponse({
+          funnel: {},
+          funnel_today: {},
+          pending_confirmation: [],
+          pending_greetings: [],
+          send_errors: [],
+          needs_resume: [],
+          send_quota: { daily_limit: 30, sent: 0, remaining: 30, exhausted: false },
+          task: null,
+          last_task: null,
+        })
+      }
+      return jsonResponse({})
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderJobs('/jobs?platform=zhilian')
+    expect(await screen.findByText('星海科技')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '详情' }))
+
+    // One-click generate tailored resume
+    const generateBtn = await screen.findByRole('button', { name: '生成定制简历' })
+    fireEvent.click(generateBtn)
+
+    // After generation: Download PDF, Edit Content, and Regenerate are visible
+    expect(await screen.findByRole('button', { name: '下载 PDF' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '重新生成' })).toBeTruthy()
+    const editBtn = screen.getByRole('button', { name: '编辑内容' })
+    fireEvent.click(editBtn)
+
+    // Edit content and update PDF
+    const editor = screen.getByLabelText('编辑定制简历内容') as HTMLTextAreaElement
+    expect(editor.value).toContain('Python 后端开发')
+    fireEvent.change(editor, { target: { value: '# 张三\n\n## 个人优势\n高并发 Python 后端开发' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存并更新 PDF' }))
+
+    await waitFor(() => {
+      const putCall = fetchMock.mock.calls.find(
+        ([url, init]) => String(url) === '/api/jobs/job-zl-resume/outreach-resume' && init?.method === 'PUT',
+      )
+      expect(putCall).toBeTruthy()
+      expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({
+        markdown: '# 张三\n\n## 个人优势\n高并发 Python 后端开发',
+        source: 'human_edit',
+      })
+    })
+  })
+
+  it.each([
+    [{ affected_count: 0, blocked: [{ job_id: 'job-1' }] }, '岗位没有移入回收站', true],
+    [{ affected_count: 2, blocked: [{ job_id: 'job-1' }] }, '已移入回收站 2 条，保留 1 条', true],
+    [{ affected_count: 1, blocked: [] }, '已移入回收站 1 条岗位', false],
+  ])('reports what the recycle request really did: %j', async (deleteResult, message, explainsKept) => {
+    const job = { id: 'job-1', source_platform: 'boss', company: '南风电商', title: '后端工程师', status: 'replied' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/jobs/soft-delete')) return jsonResponse(deleteResult)
+        if (url.includes('/api/jobs/search')) return jsonResponse({ items: [job], total: 1 })
+        return jsonResponse({})
+      }),
+    )
+    renderJobs()
+
+    fireEvent.click(await screen.findByRole('button', { name: '将 南风电商 后端工程师 移入回收站' }))
+    const confirmButtons = await waitFor(() => {
+      const found = screen.getAllByRole('button', { name: '移入回收站' })
+      expect(found.length).toBeGreaterThan(1)
+      return found
+    })
+    fireEvent.click(confirmButtons[confirmButtons.length - 1])
+
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(Boolean(screen.queryByText(/需要保留，不能移入回收站/))).toBe(explainsKept)
+  })
+
+  it('shows readable status and local delete time when the recycle bin is opened directly', async () => {
+    const job = {
+      id: 'job-1', source_platform: 'boss', company: '云帆科技', title: '后端工程师',
+      status: 'ready', deleted_at: '2026-12-22 07:37:11',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('deleted=only') ? jsonResponse([job], 200, { 'X-Total-Count': '1' }) : jsonResponse({}),
+      ),
+    )
+    renderJobs('/jobs?tab=recycle')
+
+    const row = (await screen.findByText('云帆科技')).closest('tr')!
+    const local = new Date('2026-12-22T07:37:11Z')
+    const clock = [local.getHours(), local.getMinutes()].map(part => String(part).padStart(2, '0')).join(':')
+    expect(row.textContent).toContain('待确认')
+    expect(row.textContent).not.toContain('ready')
+    expect(row.textContent).toContain(clock)
+    expect(screen.getByRole('tab', { name: /^岗位/ }).textContent).toBe('岗位')
+  })
 })

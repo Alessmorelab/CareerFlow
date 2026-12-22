@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, RefreshCw, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { segmentedItem, segmentedTrack } from '@/components/ui/segmented'
 import { JobsTable } from '@/components/dashboard/JobsTable'
 import { RecycleBinPanel } from '@/components/dashboard/RecycleBinPanel'
 import { ScoreJobsDialog } from '@/components/dashboard/ScoreJobsDialog'
@@ -195,7 +196,7 @@ export default function JobsPage() {
     })
     if (!confirmed) return
     try {
-      const result = await apiClient.post<{ affected_count?: number }>(
+      const result = await apiClient.post<{ affected_count?: number; blocked?: unknown[] }>(
         '/api/jobs/soft-delete',
         { job_ids: jobIds, confirmed: true },
         { silent: true, errorMessage: '移入回收站失败' },
@@ -203,7 +204,12 @@ export default function JobsPage() {
       setSelectedIds(previous => previous.filter(id => !jobIds.includes(id)))
       refreshJobs()
       void queryClient.invalidateQueries({ queryKey: queryKeys.recycleBinRoot })
-      toast.success(`已移入回收站 ${result?.affected_count ?? jobIds.length} 条岗位`)
+      const moved = result?.affected_count ?? jobIds.length
+      const kept = result?.blocked?.length ?? 0
+      const keptReason = '已投递或已有 HR 沟通记录的岗位需要保留，不能移入回收站。'
+      if (moved === 0 && kept > 0) toast.info('岗位没有移入回收站', keptReason)
+      else if (kept > 0) toast.info(`已移入回收站 ${moved} 条，保留 ${kept} 条`, keptReason)
+      else toast.success(`已移入回收站 ${moved} 条岗位`)
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '移入回收站失败')
     }
@@ -489,31 +495,25 @@ export default function JobsPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-10">
       {/* Tabs */}
-      <div className="flex border-b border-card-border">
-        <div className="-mb-px flex gap-6" role="tablist">
+      <div className="flex">
+        <div className={segmentedTrack} role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'pool'}
             onClick={() => handleTabChange('pool')}
-            className={`border-b-2 pb-2.5 text-sm transition-colors ${
-              activeTab === 'pool'
-                ? 'border-primary font-semibold text-foreground'
-                : 'border-transparent text-muted hover:text-foreground'
-            }`}
+            className={segmentedItem(activeTab === 'pool')}
           >
-            岗位 <span className="tabular-nums text-muted">{allTotal}</span>
+            岗位
+            {/* 直接打开回收站时岗位列表还没读取，不把“未知”显示成 0 */}
+            {jobsRefreshedAt && <span className="ml-1.5 font-normal tabular-nums text-muted">{allTotal}</span>}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'recycle'}
             onClick={() => handleTabChange('recycle')}
-            className={`border-b-2 pb-2.5 text-sm transition-colors ${
-              activeTab === 'recycle'
-                ? 'border-primary font-semibold text-foreground'
-                : 'border-transparent text-muted hover:text-foreground'
-            }`}
+            className={segmentedItem(activeTab === 'recycle')}
           >
             回收站{activeTab === 'recycle' && recycleQuery.data ? ` (${recycleQuery.data.total})` : ''}
           </button>
@@ -579,12 +579,12 @@ export default function JobsPage() {
 
           {permanentDeleteIds.length > 0 && (
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+              className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm motion-safe:animate-fade-in"
               role="dialog"
               aria-modal="true"
               aria-label="确认永久删除"
             >
-              <div className="w-full max-w-lg rounded-2xl border border-danger-border bg-card p-6 shadow-2xl">
+              <div className="w-full max-w-lg rounded-3xl border border-card-border bg-popover p-6 shadow-sheet motion-safe:animate-sheet-in">
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-danger" />
                   <div>
@@ -594,12 +594,12 @@ export default function JobsPage() {
                     </p>
                   </div>
                 </div>
-                <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-danger-border bg-danger-soft p-3 text-xs font-semibold text-danger-strong">
+                <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl bg-danger-soft p-4 text-[13px] font-medium text-danger-strong">
                   <input
                     type="checkbox"
                     checked={permanentDeleteAcknowledged}
                     onChange={event => setPermanentDeleteAcknowledged(event.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-danger"
+                    className="mt-px h-[18px] w-[18px] accent-danger"
                   />
                   <span>我确认永久删除，并了解此操作无法撤销。</span>
                 </label>
@@ -681,7 +681,10 @@ export default function JobsPage() {
           </div>
 
           <div className="mb-4">
-            <TaskScoringProgress task={activeTask || lastTask} />
+            <TaskScoringProgress
+              task={activeTask || lastTask}
+              className="border border-card-border bg-card px-5 shadow-card"
+            />
             {jobsRefreshedAt && (
               <p className="mt-1.5 text-xs text-muted">
                 列表同步于 {jobsRefreshedAt.toLocaleTimeString('zh-CN', { hour12: false })}
@@ -690,10 +693,10 @@ export default function JobsPage() {
           </div>
 
           {deliveryTask && (
-            <div className="mb-4 rounded-md border border-card-border bg-card p-3.5 text-xs">
+            <div className="mb-4 rounded-2xl border border-card-border bg-card px-5 py-4 text-[13px] shadow-card">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-foreground">BOSS 投递队列</span>
-                <span className="rounded-[3px] bg-surface-muted px-2.5 py-0.5 font-semibold text-foreground">
+                <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
                   {deliveryTask.status === 'running'
                     ? '处理中'
                     : deliveryTask.status === 'completed'
@@ -712,7 +715,7 @@ export default function JobsPage() {
           )}
 
           {error && (
-            <div role="alert" className="mb-4 rounded-md border-l-[3px] border-danger bg-danger-soft px-4 py-3 text-sm text-danger-strong">
+            <div role="alert" className="mb-4 rounded-2xl bg-danger-soft px-5 py-3.5 text-sm text-danger-strong">
               {error}
             </div>
           )}
@@ -775,7 +778,7 @@ function ExportMenu({
         aria-label="导出格式"
         value={format}
         onChange={event => setFormat(event.target.value as 'xlsx' | 'csv')}
-        className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground outline-none focus:border-primary"
+        className="select-chevron h-8 appearance-none rounded-full border border-input bg-card px-3.5 text-[13px] text-foreground outline-none transition-shadow focus:border-ring focus:ring-[3px] focus:ring-ring/25"
       >
         <option value="xlsx">XLSX</option>
         <option value="csv">CSV</option>

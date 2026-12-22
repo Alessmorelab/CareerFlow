@@ -44,7 +44,7 @@ function AppShell() {
           type="button"
           aria-label="关闭导航"
           onClick={() => setMobileOpen(false)}
-          className="fixed inset-0 z-30 bg-black/45 md:hidden"
+          className="fixed inset-0 z-30 bg-black/30 backdrop-blur-sm motion-safe:animate-fade-in md:hidden"
         />
       )}
       <Sidebar
@@ -53,9 +53,10 @@ function AppShell() {
         onToggle={handleToggleNavigation}
         onNavigate={() => setMobileOpen(false)}
       />
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      {/* 顶栏和内容共用这一个滚动容器，内容从半透明顶栏下面滑过 */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         <Header mobileOpen={mobileOpen} onToggle={handleToggleNavigation} />
-        <main className="min-w-0 flex-1 overflow-y-auto p-3 md:px-8 md:py-6">
+        <main className="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-8">
           <Routes>
             <Route path="/" element={<Navigate to="/workbench" replace />} />
             <Route path="/workbench" element={<WorkbenchPage />} />

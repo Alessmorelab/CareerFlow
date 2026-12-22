@@ -5,7 +5,7 @@ interface BrandLogoProps {
   size?: number
 }
 
-/** 品牌标：邮政绿方块里一只信封，对应“投递”这件事本身。 */
+/** 品牌标：蓝色圆角方块里一只信封，对应“投递”这件事本身。与 public/favicon.svg 保持一致。 */
 export function BrandLogo({ className, size = 24 }: BrandLogoProps) {
   return (
     <svg
@@ -16,20 +16,13 @@ export function BrandLogo({ className, size = 24 }: BrandLogoProps) {
       aria-hidden="true"
       className={cn('shrink-0', className)}
     >
-      <rect width="36" height="36" rx="6" className="fill-primary" />
-      <rect
-        x="8.5"
-        y="11.5"
-        width="19"
-        height="13"
-        rx="1.5"
-        className="stroke-primary-foreground"
-        strokeWidth="2.2"
-      />
+      <rect width="36" height="36" rx="9" className="fill-primary-solid" />
+      <rect x="8.5" y="11" width="19" height="14" rx="3" stroke="#fff" strokeWidth="2" />
       <path
-        d="M9.5 12.5 18 19l8.5-6.5"
-        className="stroke-primary-foreground"
-        strokeWidth="2.2"
+        d="m9.8 12.6 6.7 5.3a2.4 2.4 0 0 0 3 0l6.7-5.3"
+        stroke="#fff"
+        strokeWidth="2"
+        strokeLinecap="round"
         strokeLinejoin="round"
       />
     </svg>

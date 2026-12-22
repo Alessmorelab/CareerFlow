@@ -37,7 +37,7 @@ export function TrendChart({ data }: TrendChartProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-semibold text-foreground">近 7 天发送与回复</CardTitle>
+        <CardTitle>近 7 天发送与回复</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="h-[200px]">
@@ -47,13 +47,13 @@ export function TrendChart({ data }: TrendChartProps) {
               <XAxis dataKey="day" stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
               <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} width={28} allowDecimals={false} />
               <Tooltip
-                contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '6px', boxShadow: 'none' }}
+                contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '12px', boxShadow: 'var(--shadow-float)', fontSize: '12px' }}
                 labelStyle={{ color: 'hsl(var(--foreground))', fontWeight: 600 }}
                 itemStyle={{ color: 'hsl(var(--muted-foreground))', fontSize: '12px' }}
               />
-              <Legend wrapperStyle={{ fontSize: '12px', color: 'hsl(var(--muted-foreground))' }} />
-              <Line type="linear" dataKey="send" name="发送" stroke="hsl(var(--muted-foreground))" strokeWidth={1.5} dot={{ r: 2.5, fill: 'hsl(var(--muted-foreground))' }} activeDot={{ r: 4 }} />
-              <Line type="linear" dataKey="reply" name="回复" stroke="hsl(var(--primary))" strokeWidth={2} dot={{ r: 2.5, fill: 'hsl(var(--primary))' }} activeDot={{ r: 4 }} />
+              <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: '12px', color: 'hsl(var(--muted-foreground))' }} />
+              <Line type="monotone" dataKey="send" name="发送" stroke="hsl(var(--control))" strokeWidth={2} strokeLinecap="round" dot={false} activeDot={{ r: 4 }} />
+              <Line type="monotone" dataKey="reply" name="回复" stroke="hsl(var(--primary))" strokeWidth={2.5} strokeLinecap="round" dot={false} activeDot={{ r: 4 }} />
             </LineChart>
           </ResponsiveContainer>
         </div>

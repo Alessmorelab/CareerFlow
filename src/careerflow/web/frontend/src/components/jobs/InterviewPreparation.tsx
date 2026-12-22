@@ -57,11 +57,11 @@ export function InterviewPreparation({ job }: { job: Job }) {
   }
 
   return (
-    <section className="rounded-xl border border-card-border bg-surface p-4" aria-label="面试准备">
+    <section className="rounded-2xl bg-surface p-5" aria-label="面试准备">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-primary" />
-          <span className="text-sm font-semibold text-foreground">面试准备 · 本地 JD 导出</span>
+          <FileText className="h-[18px] w-[18px] text-primary" />
+          <span className="text-[15px] font-semibold text-foreground">面试准备 · 本地 JD 导出</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" size="sm" disabled={!!dataError} onClick={() => void copyMarkdown()}>
@@ -87,7 +87,7 @@ export function InterviewPreparation({ job }: { job: Job }) {
         纯本地生成标准 Markdown（仅含公司、岗位、城市、薪资、学历与 JD 原文，不含简历、密钥与聊天记录），可直接粘贴给任意本地 AI 工具准备面试。
       </p>
       {expanded && (
-        <pre className="mt-3 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-card-border bg-card p-3 font-mono text-xs leading-5 text-foreground">
+        <pre className="mt-3 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-card-border bg-card p-3 font-mono text-xs leading-5 text-foreground">
           {dataError || preview}
         </pre>
       )}

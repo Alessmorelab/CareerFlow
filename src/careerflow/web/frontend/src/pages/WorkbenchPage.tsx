@@ -54,6 +54,7 @@ import {
   safePlatformUrl,
   type PlatformId,
 } from '@/lib/platforms'
+import { segmentedItem, segmentedTrack } from '@/components/ui/segmented'
 import { cn } from '@/lib/utils'
 import { confirmAction, toast } from '@/store/useAppStore'
 import type {
@@ -672,12 +673,12 @@ export default function WorkbenchPage() {
   const recentActivity = recentActivityQuery.data ?? []
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 pb-10">
+    <div className="mx-auto max-w-6xl space-y-12 pb-16">
       {/* Safety Lock Banner */}
       {health?.safety_lock?.locked && (
         <section
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border-l-[3px] border-warning bg-warning-soft px-4 py-3 text-warning-strong"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-warning-soft px-5 py-4 text-warning-strong"
         >
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
@@ -699,10 +700,10 @@ export default function WorkbenchPage() {
 
       {/* Getting Started Card */}
       {showGettingStarted && (
-        <section aria-label="快速上手" className="rounded-lg border border-card-border bg-card p-5">
+        <section aria-label="快速上手" className="rounded-2xl border border-card-border bg-card shadow-card p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-[15px] font-semibold text-foreground">第一次用？先把三件事配好</h2>
+              <h2 className="text-[19px] font-semibold leading-7 tracking-tight text-foreground">第一次用？先把三件事配好</h2>
               <p className="mt-1 text-sm leading-6 text-muted">
                 上传简历、填好搜索关键词和城市、接上 AI 模型，然后检查一遍运行环境就可以开始了。
               </p>
@@ -731,7 +732,7 @@ export default function WorkbenchPage() {
               notice={preflightNotice}
             />
           ) : preflightNotice ? (
-            <p role="status" className="mt-3 rounded-xl border border-card-border bg-surface px-3 py-2 text-xs leading-5 text-muted">
+            <p role="status" className="mt-4 rounded-2xl bg-foreground/[0.05] px-4 py-3 text-[13px] leading-5 text-muted">
               {preflightNotice}
             </p>
           ) : null}
@@ -740,9 +741,9 @@ export default function WorkbenchPage() {
 
       {/* Primary Action & Structured Task Pipeline Card */}
       <section>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-[15px] font-semibold text-foreground">任务</h2>
+            <h2 className="text-[19px] font-semibold leading-7 tracking-tight text-foreground">任务</h2>
             <p className="mt-0.5 text-sm text-muted">
               {activeTask ? `正在运行：${activeTask.label}` : '当前没有任务在运行'}
             </p>
@@ -775,7 +776,7 @@ export default function WorkbenchPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {MODES.map(item => {
             const isActive = activeTask?.mode === item.mode
             const disabled = Boolean(activeTask && !isActive)
@@ -786,16 +787,16 @@ export default function WorkbenchPage() {
                 onClick={() => void handleModeClick(item.mode)}
                 aria-disabled={disabled}
                 className={cn(
-                  'group flex flex-col justify-between rounded-lg border bg-card p-4 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                  'group flex items-center justify-between gap-4 rounded-2xl border bg-card p-5 text-left shadow-card transition-[border-color,box-shadow,transform] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                   isActive
-                    ? 'border-primary text-foreground ring-1 ring-inset ring-primary'
+                    ? 'border-primary-solid text-foreground ring-1 ring-inset ring-primary-solid'
                     : disabled
                       ? 'cursor-not-allowed border-card-border text-muted opacity-55'
-                      : 'border-card-border text-foreground hover:border-muted/60',
+                      : 'border-card-border text-foreground hover:shadow-float motion-safe:active:scale-[0.985]',
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[15px] font-semibold">
+                <span className="min-w-0">
+                  <span className="block text-[17px] font-semibold leading-6">
                     {modePending === item.mode
                       ? isActive
                         ? '正在停止…'
@@ -804,24 +805,18 @@ export default function WorkbenchPage() {
                         ? `${item.title}中`
                         : item.title}
                   </span>
-                  <span
-                    className={cn(
-                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors',
-                      isActive
-                        ? 'bg-primary text-primary-foreground'
-                        : 'border border-input text-muted group-hover:border-primary group-hover:text-primary',
-                    )}
-                  >
-                    {isActive ? <Square className="h-3 w-3 fill-current" /> : <Play className="ml-0.5 h-3 w-3 fill-current" />}
-                  </span>
-                </div>
-                <p
+                  <span className="mt-1 block text-[13px] leading-5 text-muted">{item.description}</span>
+                </span>
+                <span
                   className={cn(
-                    'mt-1.5 text-[13px] leading-5 text-muted',
+                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors',
+                    isActive || item.mode === 'full'
+                      ? 'bg-primary-solid text-primary-foreground'
+                      : 'bg-secondary text-accent-foreground group-hover:bg-primary-solid group-hover:text-primary-foreground',
                   )}
                 >
-                  {item.description}
-                </p>
+                  {isActive ? <Square className="h-3.5 w-3.5 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
+                </span>
               </button>
             )
           })}
@@ -836,14 +831,14 @@ export default function WorkbenchPage() {
               notice={preflightNotice}
             />
           ) : preflightNotice ? (
-            <p role="status" className="mt-3 rounded-xl border border-card-border bg-surface px-3 py-2 text-xs leading-5 text-muted">
+            <p role="status" className="mt-4 rounded-2xl bg-foreground/[0.05] px-4 py-3 text-[13px] leading-5 text-muted">
               {preflightNotice}
             </p>
           ) : null
         )}
 
         {error && (
-          <div role="alert" className="mt-3 rounded-md border-l-[3px] border-danger bg-danger-soft px-3 py-2 text-sm text-danger-strong">
+          <div role="alert" className="mt-4 rounded-2xl bg-danger-soft px-5 py-3.5 text-sm text-danger-strong">
             {error}
           </div>
         )}
@@ -862,9 +857,9 @@ export default function WorkbenchPage() {
 
       {/* Send Quota Exhausted */}
       {workbench.send_quota?.exhausted && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border-l-[3px] border-warning bg-warning-soft px-4 py-3 text-warning-strong">
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-warning-soft px-5 py-4 text-warning-strong">
           <div>
-            <h3 className="text-sm font-semibold">今天的发送额度用完了</h3>
+            <h3 className="text-[15px] font-semibold">今天的发送额度用完了</h3>
             <p className="mt-0.5 text-xs leading-5">
               今日已发送 {workbench.send_quota.sent}/{workbench.send_quota.daily_limit} 条，剩余岗位已保留在“待发送招呼语”，明日额度恢复后可继续。
             </p>
@@ -876,10 +871,10 @@ export default function WorkbenchPage() {
       )}
 
       {/* KPIs + Conversion Funnel */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 className="text-[15px] font-semibold text-foreground">进度</h2>
-          <div className="inline-flex rounded-md border border-input bg-card p-0.5">
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[19px] font-semibold leading-7 tracking-tight text-foreground">进度</h2>
+          <div className={segmentedTrack}>
             {(
               [
                 { value: 'today' as const, label: '今日数据' },
@@ -891,11 +886,7 @@ export default function WorkbenchPage() {
                 type="button"
                 onClick={() => setStatsScope(option.value)}
                 aria-pressed={statsScope === option.value}
-                className={`rounded-[3px] px-2.5 py-1 text-xs transition-colors ${
-                  statsScope === option.value
-                    ? 'bg-surface-muted font-medium text-foreground'
-                    : 'text-muted hover:text-foreground'
-                }`}
+                className={segmentedItem(statsScope === option.value)}
               >
                 {option.label}
               </button>
@@ -903,7 +894,7 @@ export default function WorkbenchPage() {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-card-border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-card-border bg-card shadow-card">
           <div className="grid grid-cols-2 divide-card-border sm:grid-cols-5 sm:divide-x">
             {KPI_ITEMS.map(item => {
               const value = item.current ? workbench.pending_confirmation.length : selectedFunnel[item.key] || 0
@@ -911,25 +902,25 @@ export default function WorkbenchPage() {
                 ? '实时待确认队列'
                 : `${statsScope === 'today' ? '累计' : '今日'} ${alternateFunnel[item.key] || 0}`
               return (
-                <div key={item.key} className="px-4 py-3.5">
+                <div key={item.key} className="px-5 py-5">
                   <div className="text-[13px] text-muted">
                     {statsScope === 'today' ? item.todayLabel : item.totalLabel}
                   </div>
                   <div
-                    className={`mt-1 text-[28px] leading-9 tabular-nums ${
+                    className={`mt-1.5 text-[34px] font-semibold leading-10 tracking-tight tabular-nums ${
                       item.current && value > 0 ? 'text-warning-strong' : 'text-foreground'
                     }`}
                   >
                     {value}
                   </div>
-                  <div className="text-xs text-muted">{supportingText}</div>
+                  <div className="mt-0.5 text-xs text-muted">{supportingText}</div>
                 </div>
               )
             })}
           </div>
 
           {/* Visual Conversion Funnel Bar */}
-          <div className="border-t border-card-border px-4 py-3.5" aria-label="转化漏斗">
+          <div className="border-t border-card-border px-5 py-5" aria-label="转化漏斗">
             <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-5">
               {FUNNEL_STAGES.map((stage, index) => {
                 const count = selectedFunnel[stage.key] || 0
@@ -942,9 +933,9 @@ export default function WorkbenchPage() {
                       <span className="font-medium text-muted">{stage.label}</span>
                       <span className="font-semibold tabular-nums text-foreground">{count}</span>
                     </div>
-                    <div className="h-1 overflow-hidden rounded-full bg-surface-muted">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-muted">
                       <div
-                        className="h-full bg-primary transition-[width] duration-300"
+                        className="h-full rounded-full bg-primary transition-[width] duration-500"
                         style={{ width: `${widthPercent}%` }}
                       />
                     </div>
@@ -963,7 +954,7 @@ export default function WorkbenchPage() {
       <section>
         <details className="group" open={workbench.needs_resume.length > 0}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-            <h2 className="flex items-baseline gap-2 text-[15px] font-semibold text-foreground">
+            <h2 className="flex items-baseline gap-2 text-[19px] font-semibold leading-7 tracking-tight text-foreground">
               HR 要简历
               <span className="text-sm font-normal tabular-nums text-muted">
                 {workbench.needs_resume.length ? workbench.needs_resume.length : '无'}
@@ -978,20 +969,20 @@ export default function WorkbenchPage() {
             </Button>
           </div>
           {workbench.needs_resume.length > 0 && (
-            <div className="mt-3 divide-y divide-card-border rounded-lg border border-card-border bg-card px-4">
+            <div className="mt-4 divide-y divide-card-border rounded-2xl border border-card-border bg-card shadow-card px-5">
               {workbench.needs_resume.slice(0, 6).map(job => {
                 const isReadonly = isReadonlyPlatform(job.source_platform)
                 const canResumeSend = platformSupportsAutoResume(job.source_platform)
                 const targetUrl = safePlatformUrl(job.url, job.source_platform)
                 return (
-                  <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                  <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 py-3.5">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2 text-[15px] font-medium text-foreground">
                       <span>
                         {job.company}｜{job.title}
                       </span>
                       {isReadonly && (
                         <span
-                          className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
                         >
                           {getPlatformShortLabel(job.source_platform)} · 只读
                         </span>
@@ -1033,9 +1024,9 @@ export default function WorkbenchPage() {
       {/* Send Errors Retry Queue */}
       {workbench.send_errors.length > 0 && (
         <section>
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="flex items-baseline gap-2 text-[15px] font-semibold text-danger-strong">
+              <h2 className="flex items-baseline gap-2 text-[19px] font-semibold leading-7 tracking-tight text-danger-strong">
                 发送失败
                 <span className="text-sm font-normal tabular-nums">{workbench.send_errors.length}</span>
               </h2>
@@ -1063,20 +1054,20 @@ export default function WorkbenchPage() {
               </Button>
             </div>
           </div>
-          <div className="divide-y divide-card-border rounded-lg border border-card-border border-l-danger border-l-[3px] bg-card">
+          <div className="divide-y divide-card-border rounded-2xl border border-card-border bg-card shadow-card">
             {workbench.send_errors.map(job => {
               const isReadonly = isReadonlyPlatform(job.source_platform)
               return (
-              <div key={job.id} className="p-4">
+              <div key={job.id} className="p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
+                    <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-foreground">
                       <span>
                         {job.company}｜{job.title}
                       </span>
                       {isReadonly && (
                         <span
-                          className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
                         >
                           {getPlatformShortLabel(job.source_platform)} · 只读
                         </span>
@@ -1119,9 +1110,9 @@ export default function WorkbenchPage() {
       {/* Pending Greetings Review Queue */}
       {pendingGreetingJobs.length > 0 && (
         <section>
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="flex items-baseline gap-2 text-[15px] font-semibold text-foreground">
+              <h2 className="flex items-baseline gap-2 text-[19px] font-semibold leading-7 tracking-tight text-foreground">
                 招呼语待审
                 <span className="text-sm font-normal tabular-nums text-muted">{pendingGreetingJobs.length}</span>
               </h2>
@@ -1155,7 +1146,7 @@ export default function WorkbenchPage() {
               </Button>
             </div>
           </div>
-          <div className="divide-y divide-card-border rounded-lg border border-card-border bg-card px-4">
+          <div className="divide-y divide-card-border rounded-2xl border border-card-border bg-card shadow-card px-5">
             {pendingGreetingJobs.map(job => (
               <GreetingReviewCard
                 key={job.id}
@@ -1179,9 +1170,9 @@ export default function WorkbenchPage() {
 
       {/* Pending Confirmation Queue */}
       <section>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="flex items-baseline gap-2 text-[15px] font-semibold text-foreground">
+            <h2 className="flex items-baseline gap-2 text-[19px] font-semibold leading-7 tracking-tight text-foreground">
               待确认投递
               <span className="text-sm font-normal tabular-nums text-muted">{todayJobs.length}</span>
             </h2>
@@ -1263,7 +1254,7 @@ export default function WorkbenchPage() {
         </details>
 
         {filteredTodayJobs.length ? (
-          <ul className="divide-y divide-card-border rounded-lg border border-card-border bg-card">
+          <ul className="divide-y divide-card-border rounded-2xl border border-card-border bg-card shadow-card">
             {filteredTodayJobs.map(job => {
               const isSelected = selected.includes(job.id)
               const isReadonly = isReadonlyPlatform(job.source_platform)
@@ -1275,7 +1266,7 @@ export default function WorkbenchPage() {
                 <li
                   key={job.id}
                   className={cn(
-                    'grid grid-cols-[auto_3rem_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-4 transition-colors md:grid-cols-[auto_3rem_minmax(0,1fr)_auto]',
+                    'grid grid-cols-[auto_3rem_minmax(0,1fr)] gap-x-4 gap-y-2 px-5 py-5 transition-colors first:rounded-t-2xl last:rounded-b-2xl md:grid-cols-[auto_3rem_minmax(0,1fr)_auto]',
                     isSelected && 'bg-secondary/60',
                   )}
                 >
@@ -1288,18 +1279,18 @@ export default function WorkbenchPage() {
                         prev.includes(job.id) ? prev.filter(id => id !== job.id) : [...prev, job.id],
                       )
                     }
-                    className="mt-1.5 h-4 w-4 accent-primary"
+                    className="mt-2 h-[18px] w-[18px]"
                   />
                   <div className="text-right" title="匹配分">
-                    <span className={cn('text-[26px] leading-8 tabular-nums', scoreTone(job.score))}>
+                    <span className={cn('text-[26px] font-semibold leading-8 tracking-tight tabular-nums', scoreTone(job.score))}>
                       {job.score || '—'}
                     </span>
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="font-semibold text-foreground">{job.title}</span>
+                      <span className="text-[15px] font-semibold text-foreground">{job.title}</span>
                       <span
-                        className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${getPlatformBadgeClassName(job.source_platform)}`}
                         title={isReadonly ? '只读平台：在原平台手动投递' : undefined}
                       >
                         {getPlatformShortLabel(job.source_platform)}
@@ -1350,7 +1341,7 @@ export default function WorkbenchPage() {
             })}
           </ul>
         ) : todayJobs.length ? (
-          <div className="rounded-lg border border-dashed border-input p-6 text-center text-sm text-muted">
+          <div className="rounded-2xl border border-dashed border-input p-10 text-center text-sm text-muted">
             <p>筛选条件下没有岗位，放宽条件试试。</p>
             <Button
               className="mt-3"
@@ -1362,7 +1353,7 @@ export default function WorkbenchPage() {
             </Button>
           </div>
         ) : (
-          <p className="rounded-lg border border-dashed border-input px-4 py-6 text-sm text-muted">
+          <p className="rounded-2xl border border-dashed border-input px-6 py-10 text-center text-sm text-muted">
             没有待确认的岗位。跑一次全流程或单独采集，评分达标的岗位会出现在这里。
           </p>
         )}
@@ -1370,7 +1361,7 @@ export default function WorkbenchPage() {
 
       {/* 7-day Trend, Top Companies, Recent Activity */}
       {activityData.length > 0 || topCompanies.length > 0 || recentActivity.length > 0 ? (
-        <section className="space-y-3">
+        <section className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="lg:col-span-2">
               <TrendChart data={activityData} />

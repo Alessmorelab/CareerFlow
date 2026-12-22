@@ -292,6 +292,8 @@ export interface JobOutreachResumeResponse {
   failure_reason?: string | null
   reviewed_at?: string | null
   markdown?: string
+  has_resume?: boolean
+  pdf_ready?: boolean
   image_url?: string | null
 }
 
