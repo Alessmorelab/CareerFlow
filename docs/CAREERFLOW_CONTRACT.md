@@ -15,9 +15,10 @@
    - 前端包名：`careerflow-dashboard`（`src/careerflow/web/frontend/`）
    - 环境变量前缀：`CAREERFLOW_*`（运行时允许向下兼容读取旧 `BOSSHUNTER_*`，但文档与新代码仅使用 `CAREERFLOW_*`）
    - 默认数据库路径：`./data/careerflow.db`；浏览器锁前缀：`careerflow-browser-`；导出文件前缀：`careerflow-jobs.*`
-3. **四大平台能力边界**：
+3. **五大平台能力边界**：
    - `boss`（BOSS 直聘）：采集、AI 评分、人工确认、招呼语、低频投递、回复监测、定制简历。
    - `zhilian`（智联招聘）、`51job`（前程无忧）、`liepin`（猎聘）：仅只读采集、AI 评分、招呼语生成与手动标记「已发送」（`manual-sent`）；严禁自动发送、自动回复或自动监测。
+   - `shixiseng`（实习僧）：仅只读采集、AI 评分与手动标记「已发送」；不生成招呼语，同样严禁自动发送、自动回复或自动监测。
 
 ---
 
@@ -146,7 +147,7 @@
   "error": null,
   "created_at": "2026-12-05T09:00:00",
   "updated_at": "2026-12-05T09:05:12",
-  "deadline_at": "2026-12-05T17:00:00",
+  "deadline_at": "2026-12-06T00:00:00",
   "stop_reason": null,
   "stop_requested": false,
   "metrics": {}
@@ -273,7 +274,7 @@
 - **工作台与预检**：`GET /api/workbench`、`GET|POST /api/workbench/preflight`、`POST /api/workbench/task`、`POST /api/workbench/task/<task_id>/stop`、`POST /api/workbench/deliver`、`POST /api/workbench/reject`、`POST /api/workbench/greetings`、`GET /api/diagnostics/ai`
 - **采集与评分生命周期**：`GET /api/collection/runs`、`GET /api/collection/runs/<run_id>`、`GET /api/collection/sessions`、`POST /api/collection/sessions/<session_id>/<action>`、`POST /api/scoring/preview`、`POST /api/scoring/start`、`GET /api/scoring/runs`、`POST /api/scoring/runs/<run_id>/{pause,resume,end}`
 - **岗位管理**：`GET /api/jobs`、`GET /api/jobs/search`、`GET /api/jobs/<job_id>`、`POST /api/jobs/<job_id>/greeting`、`POST /api/jobs/<job_id>/greeting-selection`、`GET /api/jobs/<job_id>/score-trace`、`POST /api/jobs/<job_id>/mark-resume-sent`、`GET /api/jobs/<job_id>/resume/download`、`GET|PUT /api/jobs/<job_id>/outreach-resume`、`POST /api/jobs/<job_id>/outreach-resume/review`、`GET /api/jobs/<job_id>/outreach-resume/image`、`POST /api/jobs/{export,soft-delete,restore,manual-sent,status,permanent-delete}`
-- **沟通历史与回复处理**：`GET /api/history`、`GET /api/history/unresolved-replies/count`、`POST /api/history/<history_id>/{open-chat,prepare-reply,reply,dismiss,resume-retry,resume-dismiss}`
+- **沟通历史与回复处理**：`GET /api/history`、`GET /api/history/unresolved-replies/count`、`POST /api/history/<history_id>/{open-chat,prepare-reply,reply,dismiss,resume-retry,resume-dismiss}`。`reply` 的请求体为 `{message, send?}`：`send: true` 在 BOSS 真正发送并核实后才记录；省略或为 `false` 时只记录为手动回复，不发送。响应含 `sent`，未发送时返回 `error` 和 `code`
 - **配置、城市与简历**：`GET|POST /api/config`、`POST /api/config/models`、`GET /api/config/schema`、`GET /api/config/download`、`GET|POST|DELETE /api/config/blocked-companies`、`GET /api/config/cities`、`POST /api/config/cities/lookup`、`GET /api/cities`、`POST /api/cities/refresh`、`GET|DELETE /api/resume`、`GET /api/resume/original`、`POST /api/resume/upload`
 - **Local Agent API（兼容保留）**：`GET /api/agent/{state,tools,onboarding,evaluations/pending}`、`POST /api/agent/{evaluations,config/preview,config/apply,tasks}`
 

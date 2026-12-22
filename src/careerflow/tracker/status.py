@@ -70,8 +70,8 @@ def show_status(db_path=None) -> None:
     console.print(table)
 
     # Funnel display
-    sent = stats.get("sent", 0)
-    replied = stats.get("replied", 0)
+    funnel = get_funnel_stats(db)
+    sent, replied = funnel["发送"], funnel["回复"]
     if sent > 0:
         reply_rate = replied / sent * 100
         console.print(f"\n[bold]回复率: {reply_rate:.1f}%[/bold] ({replied}/{sent})")
@@ -94,7 +94,7 @@ def show_dashboard(db_path=None) -> None:
     funnel_panel = _build_funnel_panel(funnel)
 
     # === Section 2: Status Table ===
-    status_panel = _build_status_panel(stats)
+    status_panel = _build_status_panel(stats, funnel)
 
     # Print header
     console.print(Panel("[bold cyan]CareerFlow Dashboard[/bold cyan]", style="cyan"))
@@ -142,7 +142,7 @@ def _build_funnel_panel(funnel: dict) -> Panel:
     return Panel(text, title="[bold]转化漏斗[/bold]", border_style="green")
 
 
-def _build_status_panel(stats: dict) -> Panel:
+def _build_status_panel(stats: dict, funnel: dict) -> Panel:
     """Build status summary panel."""
     total = sum(stats.values())
     lines = []
@@ -153,8 +153,7 @@ def _build_status_panel(stats: dict) -> Panel:
             pct = f"{count/total*100:.0f}%" if total > 0 else "0%"
             lines.append(f"{label}: {count} ({pct})")
 
-    sent = stats.get("sent", 0)
-    replied = stats.get("replied", 0)
+    sent, replied = funnel["发送"], funnel["回复"]
     if sent > 0:
         lines.append(f"\n回复率: {replied/sent*100:.1f}%")
 

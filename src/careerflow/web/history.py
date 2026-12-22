@@ -11,12 +11,27 @@ from careerflow.db import (
     HISTORY_CATEGORIES,
     add_history,
     count_unresolved_monitor_items,
+    get_active_platform_safety_lock,
     immediate_transaction,
     query_history,
     update_job_status,
 )
 from careerflow.redaction import redact_sensitive, sensitive_values
 from careerflow.web.routing import route
+
+# Why a confirmed reply was not sent, as shown to the user, with the HTTP status.
+REPLY_NOT_SENT = {
+    "outside_window": ("当前不在发送时间窗口内，没有发送。可以在 BOSS 里手动回复，再点“我已手动回复”。", 409),
+    "unverifiable_suggestion": ("这条旧建议没有保存 HR 的原话，无法核对对话，没有发送。请打开聊天对话手动回复。", 409),
+    "chat_not_found": ("没有在 BOSS 聊天列表里找到对应联系人，没有发送。", 404),
+    "chat_unreadable": ("读不到聊天内容，没有发送。请先用“打开聊天对话”检查。", 502),
+    "chat_changed": ("对话里最新的 HR 消息和这条建议对不上，没有发送。请先打开聊天对话查看，等下一轮监测生成新建议。", 409),
+    "send_failed": ("没能发送这条消息。请先用“打开聊天对话”检查，再决定是否重发。", 502),
+    "send_not_confirmed": (
+        "已点击发送，但没能在对话里确认到这条消息。请先打开聊天对话检查：已发出就点“我已手动回复”，避免重复发送。",
+        502,
+    ),
+}
 
 
 class HistoryRoutes:
@@ -72,8 +87,13 @@ class HistoryRoutes:
             with browser_config_context(config), browser_execution():
                 yield config
         except BrowserBusyError as exc:
+            error = (
+                "正在检查 HR 回复，通常几分钟内结束，请稍后再试（不需要停止监测）"
+                if self._only_monitoring()
+                else str(exc)
+            )
             raise HTTPResponse(
-                json.dumps({"error": str(exc)}, ensure_ascii=False),
+                json.dumps({"error": error}, ensure_ascii=False),
                 409,
                 {"Content-Type": "application/json; charset=utf-8"},
             ) from None
@@ -174,49 +194,109 @@ class HistoryRoutes:
 
     @route("/api/history/<history_id>/reply", method="POST")
     def api_history_reply(self, history_id):
+        """Resolve a suggestion: send it with ``send: true``, otherwise record a reply made on the platform."""
+        body = request.json or {}
+        message = str(body.get("message", "")).strip()
+        if not message:
+            return self._json_response({"error": "回复内容不能为空"}, 400)
+        send = body.get("send", False)
+        if not isinstance(send, bool):
+            return self._json_response({"error": "send 必须是布尔值"}, 400)
+        if send:
+            return self._send_history_reply(history_id, message)
         with self.job_mutation_lock:
-            return self._api_history_reply_locked(history_id)
+            return self._record_history_reply(history_id, message, sent=False)
 
-    def _api_history_reply_locked(self, history_id):
+    def _pending_reply(self, db, history_id):
+        """Return the open suggestion, or the response that explains why it cannot be answered."""
+        row = db.execute(
+            "SELECT h.id, h.job_id, h.action, h.detail, j.source_platform FROM history h JOIN jobs j ON j.id = h.job_id WHERE h.id = ? AND j.deleted_at IS NULL",
+            (history_id,),
+        ).fetchone()
+        if not row:
+            return None, self._json_response({"error": "待回复记录不存在"}, 404)
+        if row["source_platform"] != "boss":
+            return None, self._json_response({"error": "该平台不支持监测消息操作"}, 403)
+        if row["action"] != "reply_pending":
+            return None, self._json_response({"error": "只能确认待回复记录"}, 400)
+        latest_pending = db.execute(
+            "SELECT MAX(id) AS id FROM history WHERE job_id = ? AND action = 'reply_pending'",
+            (row["job_id"],),
+        ).fetchone()
+        if not latest_pending or int(latest_pending["id"] or 0) != int(row["id"]):
+            return None, self._json_response({"error": "这条建议已不是最新一轮，请刷新后处理最新消息"}, 409)
+        already_resolved = db.execute(
+            """
+			SELECT 1
+			FROM history
+			WHERE job_id = ?
+			  AND id > ?
+			  AND action IN ('reply_dismissed', 'replied', 'auto_replied')
+			LIMIT 1
+			""",
+            (row["job_id"], row["id"]),
+        ).fetchone()
+        if already_resolved:
+            return None, self._json_response(
+                {"success": True, "already_resolved": True, "message": "这轮回复已处理。"}
+            )
+        return row, None
+
+    def _send_history_reply(self, history_id, message):
+        """Send a confirmed reply on BOSS and record it only once it shows up in the chat."""
+        with self.job_mutation_lock:
+            conflict = self._active_task_mutation_error()
+            if conflict is not None:
+                return conflict
+            # Answer invalid requests before waiting for or opening the browser.
+            db = self._get_web_db()
+            try:
+                row, error = self._pending_reply(db, history_id)
+            finally:
+                db.close()
+            if error is not None:
+                return error
+
+        with self._browser_execution() as config:
+            # Checked again under the browser lock, so a second click cannot send twice.
+            db = self._get_web_db()
+            try:
+                row, error = self._pending_reply(db, history_id)
+                if error is not None:
+                    return error
+                job = dict(db.execute("SELECT * FROM jobs WHERE id = ?", (row["job_id"],)).fetchone())
+                pending_detail = row["detail"]
+                if get_active_platform_safety_lock(db):
+                    return self._json_response({"error": "平台风险冷却尚未结束，未发送，请稍后再试"}, 409)
+            finally:
+                db.close()
+
+            from careerflow.executor.monitor import MonitorRiskDetected, send_confirmed_reply
+
+            try:
+                outcome = send_confirmed_reply(job, pending_detail, message, config)
+            except MonitorRiskDetected as exc:
+                return self._json_response({"error": f"BOSS 页面出现风险提示，未确认发送：{exc.kind}"}, 409)
+            if outcome == "sent":
+                with self.job_mutation_lock:
+                    return self._record_history_reply(history_id, message, sent=True)
+            if outcome == "already_replied":
+                return self._json_response(
+                    {
+                        "success": True,
+                        "already_resolved": True,
+                        "message": "你已经在 BOSS 里回复过这轮消息，没有重复发送。",
+                    }
+                )
+            return self._json_response({"error": REPLY_NOT_SENT[outcome][0], "code": outcome}, REPLY_NOT_SENT[outcome][1])
+
+    def _record_history_reply(self, history_id, message, *, sent):
         db = self._get_web_db()
         try:
-            body = request.json or {}
-            message = str(body.get("message", "")).strip()
-            if not message:
-                return self._json_response({"error": "回复内容不能为空"}, 400)
-
             with immediate_transaction(db):
-                row = db.execute(
-                    "SELECT h.id, h.job_id, h.action, h.detail, j.source_platform FROM history h JOIN jobs j ON j.id = h.job_id WHERE h.id = ? AND j.deleted_at IS NULL",
-                    (history_id,),
-                ).fetchone()
-                if not row:
-                    return self._json_response({"error": "待回复记录不存在"}, 404)
-                if row["source_platform"] != "boss":
-                    return self._json_response({"error": "该平台不支持监测消息操作"}, 403)
-                if row["action"] != "reply_pending":
-                    return self._json_response({"error": "只能确认待回复记录"}, 400)
-                latest_pending = db.execute(
-                    "SELECT MAX(id) AS id FROM history WHERE job_id = ? AND action = 'reply_pending'",
-                    (row["job_id"],),
-                ).fetchone()
-                if not latest_pending or int(latest_pending["id"] or 0) != int(row["id"]):
-                    return self._json_response({"error": "这条建议已不是最新一轮，请刷新后处理最新消息"}, 409)
-                already_resolved = db.execute(
-                    """
-					SELECT 1
-					FROM history
-					WHERE job_id = ?
-					  AND id > ?
-					  AND action IN ('reply_dismissed', 'replied', 'auto_replied')
-					LIMIT 1
-					""",
-                    (row["job_id"], row["id"]),
-                ).fetchone()
-                if already_resolved:
-                    return self._json_response(
-                        {"success": True, "already_resolved": True, "message": "这轮回复已处理。"}
-                    )
+                row, error = self._pending_reply(db, history_id)
+                if error is not None:
+                    return error
 
                 from careerflow.executor.monitor import _build_reply_resolution_detail
 
@@ -226,7 +306,7 @@ class HistoryRoutes:
                     "replied",
                     _build_reply_resolution_detail(
                         "replied.v1",
-                        "Web Dashboard 确认回复",
+                        "Web Dashboard 确认并发送" if sent else "Web Dashboard 记录已手动回复",
                         row["detail"],
                         message,
                         int(row["id"]),
@@ -234,7 +314,13 @@ class HistoryRoutes:
                     commit=False,
                 )
                 update_job_status(db, row["job_id"], "replied", commit=False)
-                return self._json_response({"success": True, "message": "回复已记录，请在招聘平台手动发送。"})
+                return self._json_response(
+                    {
+                        "success": True,
+                        "sent": sent,
+                        "message": "回复已发送。" if sent else "已记录为手动回复，CareerFlow 没有发送消息。",
+                    }
+                )
         finally:
             db.close()
 

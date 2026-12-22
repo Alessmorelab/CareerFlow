@@ -4,7 +4,9 @@ import math
 
 from bottle import HTTPError, HTTPResponse, request, response
 
+from careerflow.ai.credentials import get_ai_api_key
 from careerflow.ai.scorer import sanitize_score_trace
+from careerflow.cancellation import OperationCancelled
 from careerflow.collection.capabilities import PLATFORM_LABELS, platform_supports
 from careerflow.db import (
     GREETING_ALLOWED_STATUSES,
@@ -32,7 +34,8 @@ from careerflow.job_filters import (
     job_numeric_filters,
 )
 from careerflow.job_ids import InvalidJobIDs
-from careerflow.web.resume_paths import protected_file, resume_file
+from careerflow.redaction import redact_sensitive, sensitive_values
+from careerflow.web.resume_paths import configured_resume_file, protected_file, resume_file
 from careerflow.web.resume_upload import ResumeUploadError
 from careerflow.web.routing import route
 
@@ -418,6 +421,66 @@ class JobRoutes:
         finally:
             db.close()
 
+    @route("/api/jobs/<job_id>/resume/generate", method="POST")
+    def api_job_resume_generate(self, job_id):
+        with self.job_mutation_lock:
+            conflict = self._active_task_mutation_error()
+            if conflict is not None:
+                return conflict
+        db = self._get_web_db()
+        try:
+            row = db.execute("SELECT id FROM jobs WHERE id = ? AND deleted_at IS NULL", (job_id,)).fetchone()
+            if not row:
+                return self._json_response({"error": "岗位不存在或已进入回收站"}, 404)
+        finally:
+            db.close()
+
+        config = self._task_config()
+        base_resume = configured_resume_file(config)
+        if not base_resume or not base_resume.is_file():
+            return self._json_response({"error": "请先在系统配置页上传基础简历"}, 400)
+        if not get_ai_api_key(config):
+            return self._json_response({"error": "请先在系统配置页填写当前 AI 服务的 API Key"}, 400)
+
+        from careerflow.ai.resume import generate_tailored_resume, get_last_resume_failure_reason
+
+        try:
+            with self._browser_execution() as runtime_config:
+                resume_path = generate_tailored_resume(job_id, runtime_config)
+        except OperationCancelled:
+            return self._json_response({"error": "已停止生成定制简历"}, 409)
+        except HTTPResponse:
+            raise
+
+        if not resume_path:
+            reason = redact_sensitive(
+                get_last_resume_failure_reason(job_id) or "定制简历生成失败，请检查 AI 配置与基础简历后重试",
+                sensitive_values(runtime_config),
+            )
+            return self._json_response({"error": reason}, 400)
+
+        db = self._get_web_db()
+        try:
+            updated = db.execute(
+                "SELECT resume_review_status, resume_image_path FROM jobs WHERE id = ? AND deleted_at IS NULL",
+                (job_id,),
+            ).fetchone()
+            add_history(db, job_id, "tailored_resume_generated", f"Web 岗位详情生成定制简历：{resume_path.name}")
+            status = (updated["resume_review_status"] if updated else None) or "needs_review"
+            has_image = bool(updated and updated["resume_image_path"])
+        finally:
+            db.close()
+
+        return self._json_response(
+            {
+                "success": True,
+                "resume_path": resume_path.name,
+                "pdf_ready": resume_path.suffix.lower() == ".pdf",
+                "status": status,
+                "image_url": f"/api/jobs/{job_id}/outreach-resume/image" if has_image else None,
+            }
+        )
+
     @route("/api/jobs/<job_id>/outreach-resume")
     def api_job_outreach_resume(self, job_id):
         """Return the editable source and review state without exposing local paths."""
@@ -433,6 +496,7 @@ class JobRoutes:
                 source_path = self._job_resume_file(source_value, {".md"})
                 if source_path.exists():
                     markdown_text = source_path.read_text(encoding="utf-8")
+            resume_value = str(job.get("resume_path") or "")
             return self._json_response(
                 {
                     "status": job.get("resume_review_status") or "missing",
@@ -440,6 +504,8 @@ class JobRoutes:
                     "failure_reason": job.get("resume_failure_reason"),
                     "reviewed_at": job.get("resume_reviewed_at"),
                     "markdown": markdown_text,
+                    "has_resume": bool(resume_value),
+                    "pdf_ready": resume_value.lower().endswith(".pdf"),
                     "image_url": f"/api/jobs/{job_id}/outreach-resume/image" if job.get("resume_image_path") else None,
                 }
             )
@@ -466,10 +532,22 @@ class JobRoutes:
                 result = save_resume_draft(job_id, markdown_text, config, source=source)
             db = self._get_web_db()
             try:
-                add_history(db, job_id, "outreach_resume_edited", f"已保存并重新渲染图片简历，来源：{source}")
+                updated = db.execute(
+                    "SELECT resume_review_status FROM jobs WHERE id = ? AND deleted_at IS NULL",
+                    (job_id,),
+                ).fetchone()
+                add_history(db, job_id, "outreach_resume_edited", f"已保存并重新渲染定制简历，来源：{source}")
+                status = (updated["resume_review_status"] if updated else None) or "needs_review"
             finally:
                 db.close()
-            return self._json_response({"success": True, "status": "needs_review", "resume_path": result.name})
+            return self._json_response(
+                {
+                    "success": True,
+                    "status": status,
+                    "resume_path": result.name,
+                    "pdf_ready": result.suffix.lower() == ".pdf",
+                }
+            )
         except KeyError:
             return self._json_response({"error": "岗位不存在"}, 404)
         except ValueError as exc:
@@ -597,9 +675,9 @@ class JobRoutes:
             payload, 409 if isinstance(exc, (JobDeletionConflictError, JobManualSentConflictError)) else 400
         )
 
-    def _active_task_mutation_error(self):
+    def _active_task_mutation_error(self, *, allow_monitoring: bool = True):
         active = self.task_runner.status().get("active")
-        if not active:
+        if not active or (allow_monitoring and self._only_monitoring()):
             return None
         return self._json_response(
             {

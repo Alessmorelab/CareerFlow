@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from careerflow.cities import get_city_map
 from careerflow.collection.base import CollectionError, CollectorHooks
+from careerflow.collection.capabilities import configured_platform_order
 from careerflow.collection.city_yield import normalize_city_policy
 from careerflow.collection.models import (
     CollectionProgress,
@@ -140,17 +141,11 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
 
     order = supplied.get("platform_order")
     if order is None:
-        configured_order = config.get("collection", {}).get("default_order") if isinstance(config.get("collection"), dict) else None
-        order = configured_order if isinstance(configured_order, list) else ["boss"]
-        if not supplied:
-            enabled_platforms = [
-                name for name in SORT_OPTIONS
-                if isinstance(settings := configured_platforms.get(name, {}), dict)
-                and settings.get("enabled", name == "boss")
-            ]
-            order = [name for name in order if name in enabled_platforms]
-            if not order:
-                order = enabled_platforms
+        if supplied:
+            configured_order = config.get("collection", {}).get("default_order") if isinstance(config.get("collection"), dict) else None
+            order = configured_order if isinstance(configured_order, list) else ["boss"]
+        else:
+            order = configured_platform_order(config)
     order = [str(value).strip() for value in order if str(value).strip()] if isinstance(order, list) else []
     selected_platforms = supplied.get("platforms") if isinstance(supplied.get("platforms"), dict) else None
     if supplied and selected_platforms is not None:

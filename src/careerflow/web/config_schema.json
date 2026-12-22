@@ -92,15 +92,15 @@
       "label": "反监测设置",
       "icon": "Shield",
       "fields": [
-        {"key": "daily_limit", "label": "每日发送上限", "type": "number", "min": 1, "max": 200, "default": 30},
+        {"key": "daily_limit", "label": "每日发送上限", "type": "number", "min": 1, "max": 200, "default": 30, "description": "BOSS 招呼语和自动跟进合计；其他平台手动标记的投递不计入"},
         {"key": "interval_min", "label": "最短间隔 (秒)", "type": "number", "min": 10, "max": 600, "default": 60},
         {"key": "interval_max", "label": "最长间隔 (秒)", "type": "number", "min": 10, "max": 600, "default": 180},
         {"key": "browse_before_greet", "label": "发送前模拟浏览", "type": "switch", "default": true},
         {"key": "browse_duration_min", "label": "浏览最短时长 (秒)", "type": "number", "min": 5, "max": 120, "default": 15},
         {"key": "browse_duration_max", "label": "浏览最长时长 (秒)", "type": "number", "min": 5, "max": 120, "default": 30},
         {"key": "skip_weekends", "label": "周末暂停发送", "type": "switch", "default": false},
-        {"key": "send_windows", "label": "发送时间窗口", "type": "tags", "default": ["09:00-17:00"], "description": "本机时间，包含开始、不包含结束；不支持跨午夜、重复或重叠；后台任务在最后一个窗口结束时停止。空列表沿用不限制时间的旧行为"},
-        {"key": "day_off_probability", "label": "随机休息概率", "type": "number", "min": 0, "max": 1, "step": 0.01, "default": 0.05}
+        {"key": "send_windows", "label": "发送时间窗口", "type": "tags", "default": ["09:00-17:00"], "description": "本机时间，包含开始、不包含结束；不支持跨午夜、重复或重叠；窗口外不发送，仍可评分和检查回复；BOSS 和实习僧也能采集，智联、51job 和猎聘只在窗口内采集。全流程和监测任务当天 24:00 停止。空列表沿用不限制时间的旧行为"},
+        {"key": "day_off_probability", "label": "随机休息概率", "type": "number", "min": 0, "max": 1, "step": 0.01, "default": 0.05, "description": "每天只抽一次，抽中则全天不发送，也不采集智联、51job 和猎聘；设为 0 立即恢复"}
       ]
     },
     {
@@ -133,7 +133,7 @@
         {"key": "max_conversations_per_cycle", "label": "每轮最多处理对话数", "type": "number", "min": 1, "max": 20, "default": 5},
         {"key": "max_consecutive_page_failures", "label": "连续页面失败停止阈值", "type": "number", "min": 1, "max": 10, "default": 3},
         {"key": "max_resume_sends_per_cycle", "label": "每轮最多发简历数", "type": "number", "min": 1, "max": 20, "default": 5},
-        {"key": "auto_reply_hr_questions", "label": "检测到 HR 问题时自动回复", "type": "switch", "default": false, "description": "关闭时只生成回复建议，需要在监测执行中确认后发送"}
+        {"key": "auto_reply_hr_questions", "label": "检测到 HR 问题时自动回复", "type": "switch", "default": false, "description": "关闭时只生成回复建议，在「沟通与监测」确认后才发送；开启后在发送时间窗口内直接回复"}
       ]
     },
     {
@@ -141,7 +141,7 @@
       "label": "跟进设置",
       "icon": "MessageCircle",
       "fields": [
-        {"key": "enabled", "label": "启用自动跟进", "type": "switch", "default": false, "description": "对超时未回复的HR自动发送跟进消息"},
+        {"key": "enabled", "label": "启用自动跟进", "type": "switch", "default": false, "description": "对超时未回复的 HR 自动发送一次跟进消息，计入每日发送上限"},
         {"key": "interval_hours", "label": "跟进间隔 (小时)", "type": "number", "min": 12, "max": 168, "default": 48, "description": "发送后多久未回复则跟进"},
         {"key": "skip_weekends", "label": "跳过周末节假日", "type": "switch", "default": true, "description": "周末和节假日不发送跟进消息"}
       ]

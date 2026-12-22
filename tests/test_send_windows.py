@@ -79,14 +79,36 @@ def test_yaml_round_trip_and_last_window_task_admission(tmp_path):
     assert yaml.safe_load(path.read_text(encoding="utf-8"))["throttle"]["send_windows"] == windows
     config = load_config(path)
     assert config["throttle"]["send_windows"] == windows
-    executed = Event()
-    runner = WorkbenchTaskRunner({"monitor": lambda *_: executed.set()})
+    executed = []
+    runner = WorkbenchTaskRunner({
+        mode: lambda task, _config: executed.append(task.mode) for mode in ("deliver", "monitor", "full")
+    })
     now = datetime(2026, 10, 8, 16)  # noqa: DTZ001 - same local wall-clock boundary as the scheduler
     with patch("careerflow.clock.Clock.localnow", return_value=now):
-        result = runner.start("monitor", config)
-    assert result["status"] == "stopped"
-    assert result["deadline_at"] == "2026-10-08T16:00:00"
-    assert not executed.is_set()
+        delivery = runner.start("deliver", config)
+        assert delivery["status"] == "stopped"
+        assert delivery["deadline_at"] == "2026-10-08T16:00:00"
+        # Only sending ends with the window: replies and new jobs can still be handled today.
+        for mode in ("monitor", "full"):
+            assert runner.start(mode, config)["deadline_at"] == "2026-10-09T00:00:00"
+            runner.wait(timeout=2)
+    assert executed == ["monitor", "full"]
+
+
+def test_tasks_that_outlive_the_window_stop_with_the_day():
+    runner = WorkbenchTaskRunner({"monitor": lambda task, _config: task.stop_requested.wait(2)})
+    task = runner.start("monitor", {"throttle": {"send_windows": ["09:00-16:00"]}})
+    runner._stop_at_deadline(task["id"])
+    runner.wait(timeout=2)
+    last = runner.status()["last_task"]
+    assert last["status"] == "stopped"
+    assert last["stop_reason"] == "今天已结束，后台自动停止；明天需要时请重新启动"
+
+
+def test_no_window_means_no_daily_deadline():
+    runner = WorkbenchTaskRunner({"monitor": lambda *_: None})
+    assert runner.start("monitor", {"throttle": {"send_windows": []}})["deadline_at"] is None
+    runner.wait(timeout=2)
 
 
 def test_sender_rechecks_after_delay_and_leaves_deferred_job_ready(tmp_path):

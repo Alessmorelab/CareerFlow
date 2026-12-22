@@ -381,6 +381,17 @@ def _format_structured_reason(
     return score, raw_score, reason
 
 
+def _component_score(value: object, limit: int) -> int | None:
+    """Return a whole component score within its limit, or None when invalid."""
+    if isinstance(value, bool):
+        return None
+    try:
+        score = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return score if score == value and 0 <= score <= limit else None
+
+
 def _structured_score_result(result: dict, *, reviewed: bool = False) -> ScoreResult | None:
     components: dict[str, int] = {}
     component_evidence: dict[str, str] = {}
@@ -388,14 +399,8 @@ def _structured_score_result(result: dict, *, reviewed: bool = False) -> ScoreRe
         value = result.get(key)
         if not isinstance(value, dict) or "score" not in value:
             return None
-        raw_value = value["score"]
-        if isinstance(raw_value, bool):
-            return None
-        try:
-            score = int(raw_value)
-        except (TypeError, ValueError):
-            return None
-        if score != raw_value or not 0 <= score <= limit:
+        score = _component_score(value["score"], limit)
+        if score is None:
             return None
         components[key] = score
         component_evidence[key] = _normalize_short_text(value.get("evidence"), COMPONENT_EVIDENCE_LIMIT)
@@ -460,6 +465,32 @@ def validate_structured_score_payload(value: object, *, reviewed: bool = False) 
     if not all(key in result for key in COMPONENT_LIMITS):
         return None
     return _structured_score_result(result, reviewed=reviewed)
+
+
+def structured_score_errors(value: object) -> list[str]:
+    """Name every problem in a score written by a local Agent.
+
+    Unknown caps are ignored in AI-provider output, but an Agent can correct its request.
+    Dropping a misspelled cap would let a job pass that the Agent meant to hold back.
+    """
+    if not isinstance(value, dict):
+        return ["score 必须是对象"]
+    result = _apply_field_aliases(dict(value))
+    errors = []
+    for key, limit in COMPONENT_LIMITS.items():
+        component = result.get(key)
+        if not isinstance(component, dict) or "score" not in component:
+            errors.append(f"{key} 必须是包含 evidence 和 score 的对象")
+        elif _component_score(component["score"], limit) is None:
+            errors.append(f"{key}.score 必须是 0-{limit} 的整数")
+    caps = result.get("caps", [])
+    if not isinstance(caps, list):
+        errors.append("caps 必须是数组")
+    elif unknown := [str(cap)[:80] for cap in caps if not isinstance(cap, str) or cap not in CAP_LIMITS]:
+        errors.append(f"caps 包含未知名称 {'、'.join(unknown)}，可用：{'、'.join(CAP_LIMITS)}")
+    if not _normalize_short_text(result.get("reason"), SUMMARY_REASON_LIMIT):
+        errors.append("reason 必须是非空文本")
+    return errors
 
 
 def _score_validation_failure_reason(text: str | None) -> str:

@@ -19,9 +19,11 @@ from careerflow.cancellation import (
 from careerflow.clock import Clock
 from careerflow.config import DEFAULT_FOLLOW_UP_HOURS, DEFAULT_SEND_WINDOWS
 from careerflow.db import (
+    HR_REJECTED_DETAIL,
     add_history,
     add_risk_event,
     configured_db_path,
+    count_sent_today,
     get_db,
     get_jobs_by_status,
     set_platform_safety_lock,
@@ -34,11 +36,12 @@ from careerflow.platform_safety import (
     TransientPlatformAccessGuard,
 )
 from careerflow.redaction import redact_sensitive, sensitive_values
-from careerflow.throttle import RequestThrottle, SendWindowChecker
+from careerflow.throttle import RequestThrottle, SendWindowChecker, should_take_day_off
 
 console = Console()
 
 PORTFOLIO_URL = None  # Set via config: profile.portfolio_url
+AWAITING_REPLY_STATUSES = {"sent", "follow_up_sent"}
 _SHARED_MONITOR_TARGETS: set[str] = set()
 _browser_close_tab = close_tab
 
@@ -864,12 +867,19 @@ def _generate_auto_reply(messages: list[dict], job: dict, config: dict) -> str |
     return _call_claude(prompt, config)
 
 
+def _send_window_open(config: dict) -> bool:
+    """Whether the configured hours and weekend rule allow sending right now."""
+    throttle_config = config.get("throttle", {})
+    return SendWindowChecker(
+        throttle_config.get("send_windows", list(DEFAULT_SEND_WINDOWS)),
+        skip_weekends=throttle_config.get("skip_weekends") is True,
+    ).is_active()
+
+
 def _send_message_in_chat(target_id: str, message: str, config: dict | None = None) -> bool:
     """Send a text message in the current open chat via Vue handleSubmit."""
-    if config is not None:
-        windows = config.get("throttle", {}).get("send_windows", list(DEFAULT_SEND_WINDOWS))
-        if stop_requested(config) or not SendWindowChecker(windows).is_active():
-            return False
+    if config is not None and (stop_requested(config) or not _send_window_open(config)):
+        return False
     js_send = f"""
     (() => {{
         const input = document.querySelector('#chat-input');
@@ -1277,7 +1287,10 @@ def _check_boss_replies(config: dict, tracked_jobs: list[dict] | None = None) ->
             max_conversations = max(int(raw_limit), 1)
         except (TypeError, ValueError):
             max_conversations = 5
+        # The limit caps how many chats are opened per cycle, not how many replies are
+        # noticed: an unnoticed reply would still look unanswered and get a follow-up.
         results = []
+        postponed = 0
         for conv in conversations:
             if stop_requested(config):
                 break
@@ -1287,26 +1300,26 @@ def _check_boss_replies(config: dict, tracked_jobs: list[dict] | None = None) ->
                     conv.get("last_direction") == "me"
                     or bool(conv.get("is_our_message"))
                 )
+                if conv.get("last_direction") != "hr" and _is_own_automatic_message(
+                    db, matched_job, str(conv.get("last_message") or ""),
+                ):
+                    continue
+                awaiting_reply = str(matched_job.get("status") or "") in AWAITING_REPLY_STATUSES
                 if is_outbound:
-                    if _matches_own_greeting(
-                        str(conv.get("last_message") or ""),
-                        str(matched_job.get("greeting") or ""),
-                    ):
-                        continue
-                    if str(matched_job.get("status") or "") == "sent" and not db.execute(
+                    if awaiting_reply and not db.execute(
                         "SELECT 1 FROM history WHERE job_id = ? AND action = 'hr_reply_detected' LIMIT 1",
                         (matched_job["id"],),
                     ).fetchone():
                         continue
                     if _has_recorded_outbound_reply(db, matched_job["id"], conv):
                         continue
+                    if len(results) >= max_conversations:
+                        postponed += 1
+                        continue
                     results.append({"job": matched_job, "conversation": conv})
                     console.print(
                         f"[green]  ✓ {matched_job['company']} - {matched_job['title']} 有待同步的已发送回复[/green]"
                     )
-                    if len(results) >= max_conversations:
-                        console.print(f"[dim]本轮已达到对话处理上限 {max_conversations}[/dim]")
-                        break
                     continue
 
                 if not conv.get("has_reply"):
@@ -1324,16 +1337,12 @@ def _check_boss_replies(config: dict, tracked_jobs: list[dict] | None = None) ->
                     )
                     continue
 
-                # Update status to replied if it was 'sent'
-                if matched_job.get("status") == "sent":
-                    update_job_status(db, matched_job["id"], "replied")
-                    add_history(
-                        db,
-                        matched_job["id"],
-                        "hr_reply_detected",
-                        f"HR回复: {conv.get('last_message', '')[:50]}",
-                    )
+                if awaiting_reply:
+                    _record_detected_reply(db, matched_job["id"], str(conv.get("last_message") or ""))
 
+                if len(results) >= max_conversations:
+                    postponed += 1
+                    continue
                 results.append({
                     "job": matched_job,
                     "conversation": conv,
@@ -1341,10 +1350,11 @@ def _check_boss_replies(config: dict, tracked_jobs: list[dict] | None = None) ->
                 console.print(
                     f"[green]  ✓ {matched_job['company']} - {matched_job['title']} 有新回复[/green]"
                 )
-                if len(results) >= max_conversations:
-                    console.print(f"[dim]本轮已达到对话处理上限 {max_conversations}[/dim]")
-                    break
 
+        if postponed:
+            console.print(
+                f"[dim]本轮已达到对话处理上限 {max_conversations}，其余 {postponed} 个对话已留到下一轮[/dim]"
+            )
         if not results:
             console.print("[dim]暂无新回复[/dim]")
 
@@ -1549,7 +1559,7 @@ def _handle_conversation(job: dict, config: dict, conversation: dict | None = No
             console.print("[dim]    HR已拒绝，标记并停止跟踪[/dim]")
             db = resources.enter_context(closing(get_db(configured_db_path(config))))
             update_job_status(db, job["id"], "rejected")
-            add_history(db, job["id"], "rejected", "HR回复拒绝")
+            add_history(db, job["id"], "rejected", HR_REJECTED_DETAIL)
             return "rejected"
 
         # Check if HR is asking for resume
@@ -1800,7 +1810,7 @@ def _record_external_user_reply(
             for row in rows
         ):
             return False
-        if str(job.get("status") or "") == "sent":
+        if str(job.get("status") or "") in AWAITING_REPLY_STATUSES:
             update_job_status(db, job["id"], "replied")
         add_history(db, job["id"], "replied", detail)
         return True
@@ -1884,12 +1894,54 @@ def _has_generated_resume_for_job(db, job_id: str) -> bool:
 
 
 def _has_follow_up_history(db, job_id: str) -> bool:
-    """Return true when a follow-up was already recorded for this job."""
+    """Return true when this job's one follow-up was already sent or ruled out."""
     row = db.execute(
-        "SELECT 1 FROM history WHERE job_id = ? AND action = 'follow_up_sent' LIMIT 1",
+        "SELECT 1 FROM history WHERE job_id = ? AND action IN ('follow_up_sent', 'follow_up_skipped') LIMIT 1",
         (job_id,),
     ).fetchone()
     return row is not None
+
+
+def _record_detected_reply(db, job_id: str, last_message: str) -> None:
+    update_job_status(db, job_id, "replied")
+    add_history(db, job_id, "hr_reply_detected", f"HR回复: {last_message[:50]}")
+
+
+def _is_own_automatic_message(db, job: dict, last_message: str) -> bool:
+    """Recognize our greeting or follow-up in the chat list even without a delivery marker."""
+    if _matches_own_greeting(last_message, str(job.get("greeting") or "")):
+        return True
+    if str(job.get("status") or "") != "follow_up_sent":
+        return False
+    row = db.execute(
+        "SELECT detail FROM history WHERE job_id = ? AND action = 'follow_up_sent' ORDER BY id DESC LIMIT 1",
+        (job["id"],),
+    ).fetchone()
+    return _matches_own_greeting(last_message, _row_text(row, "detail"))
+
+
+def _read_conversation(target_id: str, job: dict, config: dict) -> list[dict]:
+    """Read the open chat, allowing for slow rendering; empty when it cannot be read."""
+    for _ in range(3):
+        if _wait_or_stop(config, 2):
+            return []
+        raw = evaluate(target_id, JS_EXTRACT_CONVERSATION)
+        try:
+            messages = json.loads(raw) if isinstance(raw, str) else raw
+        except (json.JSONDecodeError, TypeError):
+            messages = None
+        if isinstance(messages, list) and messages:
+            return _reconcile_conversation_messages(messages, job)
+    return []
+
+
+def _only_we_have_written(messages: list[dict]) -> bool:
+    """Whether the chat proves that nobody answered our greeting.
+
+    A message after our first one whose sender cannot be identified may be the HR's.
+    """
+    first_own = next((index for index, item in enumerate(messages) if item["sender"] == "me"), None)
+    return first_own is not None and all(item["sender"] in {"me", "system"} for item in messages[first_own:])
 
 
 def _has_dismissed_pending_reply(db, job_id: str, messages: list[dict] | None = None) -> bool:
@@ -1914,11 +1966,11 @@ def _has_dismissed_pending_reply(db, job_id: str, messages: list[dict] | None = 
 
 
 def _check_follow_ups(config: dict, throttle, replied_job_ids: set | None = None) -> int:
-    """Send a follow-up message to jobs that have been in 'sent' status for configured hours with no HR reply.
+    """Send one follow-up to jobs that have been in 'sent' status for configured hours with no HR reply.
 
     replied_job_ids: set of job IDs that already had HR replies this cycle — always skip these.
-    Respects config: follow_up.enabled, follow_up.interval_hours, follow_up.max_times, follow_up.skip_weekends.
-    Returns count of follow-ups sent.
+    Follow-ups obey the same send window, rest day and daily limit as greetings, and the
+    chat itself must show that the HR has not answered. Returns count of follow-ups sent.
     """
     stop_event = get_stop_event(config)
     if stop_event and stop_event.is_set():
@@ -1933,7 +1985,15 @@ def _check_follow_ups(config: dict, throttle, replied_job_ids: set | None = None
         if today >= 5:  # Saturday=5, Sunday=6
             return 0
 
+    throttle_config = config.get("throttle", {})
+    if not _send_window_open(config):
+        return 0
+    if should_take_day_off(throttle_config.get("day_off_probability", 0.05)):
+        console.print("[dim]  今天是随机休息日，不发送跟进[/dim]")
+        return 0
+
     interval_hours = follow_up_cfg.get("interval_hours", DEFAULT_FOLLOW_UP_HOURS)
+    daily_limit = throttle_config.get("daily_limit", 30)
 
     with closing(get_db(configured_db_path(config))) as db:
         sent_jobs = get_jobs_by_status(db, "sent")
@@ -1972,6 +2032,11 @@ def _check_follow_ups(config: dict, throttle, replied_job_ids: set | None = None
             if _has_follow_up_history(db, job["id"]):
                 console.print(f"[dim]  跟进跳过（已记录过跟进）: {job['company']}[/dim]")
                 continue
+            if not _send_window_open(config):
+                break
+            if count_sent_today(db) >= daily_limit:
+                console.print(f"[yellow]  今日已达发送上限 ({daily_limit})，其余跟进改天再发[/yellow]")
+                break
 
             try:
                 follow_up_msg = _generate_follow_up(job, config)
@@ -1989,11 +2054,25 @@ def _check_follow_ups(config: dict, throttle, replied_job_ids: set | None = None
                 continue
 
             try:
-                if _wait_or_stop(config, 2):
-                    break
-
+                messages = _read_conversation(target_id, job, config)
                 if stop_event and stop_event.is_set():
                     break
+                if not messages:
+                    console.print(f"[yellow]  ! 读不到对话内容，未发送跟进: {job['company']}[/yellow]")
+                    _record_page_failure_unless_stopped(config)
+                    continue
+                _monitor_safety_guard(config).record_page_success()
+                hr_message = next((item["text"] for item in reversed(messages) if item["sender"] == "hr"), None)
+                if hr_message is not None:
+                    console.print(f"[dim]  跟进取消（HR 已回复过）: {job['company']}[/dim]")
+                    _record_detected_reply(db, job["id"], hr_message)
+                    continue
+                if not _only_we_have_written(messages):
+                    console.print(f"[dim]  跟进取消（无法确认 HR 是否回复过）: {job['company']}[/dim]")
+                    add_history(
+                        db, job["id"], "follow_up_skipped", "对话里有认不出发送方的消息，无法确认 HR 是否回复过，未自动跟进",
+                    )
+                    continue
                 if _send_message_in_chat(target_id, follow_up_msg, config):
                     console.print(f"[green]  ✓ 跟进: {job['company']} - {job['title']}[/green]")
                     update_job_status(db, job["id"], "follow_up_sent")
@@ -2043,14 +2122,8 @@ def monitor_and_send_resumes(config: dict) -> dict:
     if stop_event and stop_event.is_set():
         return {"skipped": 0, "pending": 0, "replied": 0, "needs_resume": 0, "rejected": 0, "failed": 0}
 
-    # Time window check
-    window_checker = SendWindowChecker(
-        throttle_config.get("send_windows", list(DEFAULT_SEND_WINDOWS)),
-        skip_weekends=throttle_config.get("skip_weekends") is True,
-    )
-    if not window_checker.is_active():
-        console.print("[yellow]当前不在配置的发送时间窗口内[/yellow]")
-        return {"skipped": 0, "pending": 0, "replied": 0, "needs_resume": 0, "rejected": 0, "failed": 0}
+    # Only sending is limited to the configured hours; replies are noticed at any time.
+    sending_allowed = _send_window_open(config)
 
     operation_multiplier = get_boss_operation_interval_multiplier(config)
     throttle = RequestThrottle(
@@ -2074,6 +2147,9 @@ def monitor_and_send_resumes(config: dict) -> dict:
         "rejected": 0,
         "failed": 0,
     }
+    if not sending_allowed:
+        summary["outside_window"] = 1
+        console.print("[yellow]当前不在发送时间窗口内：本轮只检查回复，不发送任何消息[/yellow]")
 
     # Step 1: Check for HR replies — MUST run first
     console.print("\n[bold cyan]═══ 第一步：处理HR回复 ═══[/bold cyan]")
@@ -2084,6 +2160,17 @@ def monitor_and_send_resumes(config: dict) -> dict:
         summary["stop_reason"] = exc.kind
         return summary
     if stop_event and stop_event.is_set():
+        return summary
+
+    if (
+        replied_conversations
+        and not sending_allowed
+        and config.get("monitor", {}).get("auto_reply_hr_questions", False)
+    ):
+        # Automatic answers wait for the window. Writing them now would cost an AI call
+        # and leave a suggestion that blocks the automatic answer later.
+        console.print(f"[dim]已记录 {len(replied_conversations)} 个新回复，自动回复留到下个发送时间窗口[/dim]")
+        summary["deferred"] = len(replied_conversations)
         return summary
 
     # Collect all job IDs that had HR replies this cycle (used to block follow-up)
@@ -2143,7 +2230,7 @@ def monitor_and_send_resumes(config: dict) -> dict:
 
     # Step 3: Follow up ONLY on jobs with absolutely no HR reply
     # Pass replied_job_ids so follow-up skips any job touched this cycle
-    if (stop_event and stop_event.is_set()) or summary.get("stop_reason"):
+    if (stop_event and stop_event.is_set()) or summary.get("stop_reason") or not sending_allowed:
         return summary
     console.print("\n[bold cyan]═══ 第二步：跟进无回复岗位 ═══[/bold cyan]")
     try:
@@ -2157,6 +2244,56 @@ def monitor_and_send_resumes(config: dict) -> dict:
         summary["follow_up"] = follow_up_count
 
     return summary
+
+
+def send_confirmed_reply(job: dict, pending_detail: str, message: str, config: dict) -> str:
+    """Send one reply the user just confirmed, if the chat still matches the suggestion.
+
+    Returns 'sent', or why nothing was recorded as sent: 'outside_window',
+    'unverifiable_suggestion', 'chat_not_found', 'chat_unreadable', 'already_replied',
+    'chat_changed', 'send_failed' or 'send_not_confirmed'.
+    """
+    from careerflow.executor.sender import _message_delivery_state
+
+    if not _send_window_open(config):
+        return "outside_window"
+    expected_question = _reply_fingerprint_from_detail(pending_detail)
+    if not expected_question:
+        return "unverifiable_suggestion"
+
+    send_config = dict(config)
+    send_config["_platform_access_guard"] = TransientPlatformAccessGuard(
+        config, "monitor", lambda: get_db(configured_db_path(config)),
+    )
+    target_id = _open_conversation_from_chat_list(job, send_config)
+    if not target_id:
+        return "chat_not_found"
+    try:
+        messages = _read_conversation(target_id, job, send_config)
+        if not messages:
+            return "chat_unreadable"
+        # The chat list can fall back to matching by company, and the HR may have written
+        # again since the suggestion. Either way this text would answer the wrong message.
+        if _check_if_i_already_replied(messages):
+            answered = _build_external_reply_detail(messages) or ""
+            if _reply_fingerprint_from_detail(answered) != expected_question:
+                return "chat_changed"
+            _record_external_user_reply(job, messages, config=config)
+            return "already_replied"
+        if _reply_fingerprint_from_messages(messages) != expected_question:
+            return "chat_changed"
+        if not _send_message_in_chat(target_id, message, send_config):
+            return "send_failed"
+        for _ in range(3):
+            messages = _read_conversation(target_id, job, send_config)
+            state = _message_delivery_state(target_id, message)
+            if state == "failed":
+                return "send_failed"
+            if state == "delivered" and _check_if_i_already_replied(messages):
+                return "sent"
+        return "send_not_confirmed"
+    finally:
+        close_tab(target_id)
 
 
 def process_detected_reply(job_id: str, config: dict) -> dict:

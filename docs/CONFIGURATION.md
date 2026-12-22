@@ -10,16 +10,30 @@
 |---|---|---|
 | `profile` | `resume_path`, `salary_min/max`, `deal_breakers` | 简历、期望薪资与排除条件 |
 | `search` | `keywords`, `cities`, `max_pages` | 默认搜索策略 |
-| `platforms` | `boss`, `zhilian`, `51job`, `liepin` | 各平台开关与独立搜索条件 |
+| `platforms` | `boss`, `zhilian`, `51job`, `liepin`, `shixiseng` | 各平台开关与独立搜索条件 |
 | `collection` | `daily_search_page_limit`, `risk_pause_*` | 采集额度与风险暂停策略 |
 | `scoring` | `threshold`, `max_candidates` | 评分阈值与候选数量 |
-| `throttle` | `daily_limit`, `interval_min/max`, `send_windows` | 低频发送策略 |
+| `throttle` | `daily_limit`, `interval_min/max`, `send_windows`, `day_off_probability` | 低频发送策略，见下文 |
 | `ai` | `service`, `provider`, `model`, `base_url` | AI 服务与接口；凭据由本地面板单独保存 |
-| `monitor` | `interval`, `max_resume_sends_per_cycle` | 回复监听设置 |
-| `follow_up` | `enabled`, `interval_hours`, `skip_weekends` | 跟进策略 |
+| `monitor` | `interval`, `auto_reply_hr_questions`, `max_conversations_per_cycle` | 回复监听设置；自动回复默认关闭 |
+| `follow_up` | `enabled`, `interval_hours`, `skip_weekends` | 自动跟进策略，默认关闭 |
 | `browser` | `chrome_ports`, `proxy_port` | Chrome 与本地代理连接 |
 
 完整字段、默认值和注释以 [`config.example.yaml`](../config.example.yaml) 为准。
+
+## 发送频率
+
+- `daily_limit`：BOSS 直聘每天最多主动联系的次数，招呼语和自动跟进合计。回复 HR 不计入；在其他平台手动投递后标记"已发送"也不计入。
+- `send_windows`：允许发送的时间段。窗口外仍可评分和检查 HR 回复，BOSS 直聘和实习僧也可以采集；智联招聘、51job 和猎聘的采集只在窗口内进行。
+- `day_off_probability`：每天抽一次是否休息，同一天内结果不变。抽中时当天不发送，也不采集智联招聘、51job 和猎聘。设为 0 立即恢复。
+- 全流程和监测任务在当天 24:00 停止，单独发送的任务在最后一个窗口结束时停止。`send_windows` 为空列表时两者都不自动停止。
+
+## 不经逐条确认就会发送的开关
+
+两项默认都是 `false`，只对 BOSS 直聘生效，且只在 `send_windows` 内发送：
+
+- `monitor.auto_reply_hr_questions`：AI 直接回复 HR 的消息。关闭时只生成建议，你点「确认发送」后才发出。
+- `follow_up.enabled`：HR 超过 `interval_hours` 没有回复时自动跟进，每个岗位最多一次。发送前会打开对话核对；HR 回复过就改为"已回复"，对话里有认不出发送方的消息就不发送，并在记录里注明。
 
 ## 平台配置边界
 
@@ -27,6 +41,7 @@
 - 智联招聘：支持只读采集和 AI 处理，不进入自动发送、简历发送或监听。
 - 前程无忧 51job：支持只读采集和 AI 处理，不进入自动发送、简历发送或监听。
 - 猎聘：支持只读采集和 AI 处理，不进入自动发送、简历发送或监听。
+- 实习僧：支持只读采集和 AI 评分，不生成招呼语，不进入自动发送、简历发送或监听；需要开启 `profile.allow_internship`。
 
 外部只读平台应通过岗位池打开经域名校验的原平台链接，人工投递后再标记“已发送”。
 

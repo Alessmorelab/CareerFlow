@@ -1131,7 +1131,7 @@ def send_greetings(config: dict, force: bool = False, db_path=None) -> int:
         # Anti-ban: random day off (可通过 --force 跳过)
         day_off_prob = throttle_config.get("day_off_probability", 0.05)
         if not force and should_take_day_off(day_off_prob):
-            console.print("[yellow]🎲 今日随机休息（防检测），跳过发送[/yellow]")
+            console.print("[yellow]🎲 今日随机休息（防检测），今天都不发送；把随机休息概率设为 0 可以立即恢复[/yellow]")
             add_risk_event(db, "day_off", "随机休息日")
             send_report["stop_reason"] = "day_off"
             return 0

@@ -1,5 +1,6 @@
 from contextlib import closing
 import datetime as datetime_module
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -97,7 +98,12 @@ def test_monitor_follow_up_accepts_legacy_timestamps_and_only_sends_for_boss(
     monkeypatch.setattr(monitor, "_wait_or_stop", lambda config, delay: False)
     monkeypatch.setattr(monitor, "_send_message_in_chat", fake_browser.send)
     monkeypatch.setattr(monitor, "close_tab", fake_browser.close_tab)
-    assert monitor._check_follow_ups({"follow_up": {"enabled": True, "skip_weekends": False}}, None) == 1
+    monkeypatch.setattr(monitor, "evaluate", lambda *_: json.dumps([{"sender": "me", "text": "您好"}]))
+    config = {
+        "follow_up": {"enabled": True, "skip_weekends": False},
+        "throttle": {"send_windows": [], "day_off_probability": 0},
+    }
+    assert monitor._check_follow_ups(config, None) == 1
     assert generated == ["boss"]
     assert len(fake_browser.sent) == 1
     with closing(db.get_db(path)) as connection:

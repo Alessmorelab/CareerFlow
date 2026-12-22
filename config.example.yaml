@@ -104,16 +104,16 @@ scoring:
   max_candidates: 20
 
 throttle:
-  daily_limit: 30
+  daily_limit: 30                  # BOSS 每日主动联系上限：招呼语和自动跟进合计，回复 HR 不计入
   interval_min: 60
   interval_max: 180
   browse_before_greet: true
   browse_duration_min: 15
   browse_duration_max: 30
-  send_windows:
+  send_windows:                    # 窗口外不发送；智联、51job、猎聘也不采集
     - "09:00-17:00"
   skip_weekends: false
-  day_off_probability: 0.05
+  day_off_probability: 0.05        # 每天抽一次，抽中则全天休息；0 = 从不休息
 
 ai:
   provider: "anthropic"
@@ -152,10 +152,10 @@ monitor:
   max_conversations_per_cycle: 5
   max_consecutive_page_failures: 3
   max_resume_sends_per_cycle: 5
-  auto_reply_hr_questions: false
+  auto_reply_hr_questions: false   # true = AI 直接回复 HR，不再逐条确认
 
 follow_up:
-  enabled: false
+  enabled: false                   # true = 超时未回复时自动跟进一次，不再逐条确认
   interval_hours: 48
   skip_weekends: true
 

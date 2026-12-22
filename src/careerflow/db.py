@@ -34,6 +34,8 @@ MANUAL_STATUS_PROTECTED = {"sent", "replied", "resume_sent", "needs_resume", "fo
 DELETION_PROTECTED_HISTORY_ACTIONS = {
     "sent", "manual_sent", "replied", "resume_sent", "needs_resume", "follow_up_sent", "reply_pending", "auto_replied",
 }
+# History detail that marks a "rejected" record as the HR's answer rather than the user giving up.
+HR_REJECTED_DETAIL = "HR回复拒绝"
 EXTERNAL_MANUAL_SEND_PLATFORMS = {"zhilian", "51job", "liepin", "shixiseng"}
 _EXTERNAL_MANUAL_SEND_LABELS = {key: PLATFORM_LABELS[key] for key in EXTERNAL_MANUAL_SEND_PLATFORMS}
 
@@ -1626,13 +1628,29 @@ def get_active_platform_safety_lock(conn: sqlite3.Connection) -> dict[str, str] 
     return {"reason": str(row["reason"]), "locked_until": locked_until.isoformat()}
 
 
-def count_sent_today(conn: sqlite3.Connection) -> int:
-    """Count outbound actions against the system-local daily quota."""
+def count_sent_today(conn: sqlite3.Connection, platform: str = "boss") -> int:
+    """Count one platform's greetings and follow-ups against the system-local daily quota.
+
+    The quota protects a single platform account, so applications the user marks as
+    done on other platforms do not use it up.
+    """
     return conn.execute(
-        "SELECT COUNT(*) AS cnt FROM history WHERE action IN ('sent', 'manual_sent') "
-        "AND julianday(created_at) >= julianday(?) AND julianday(created_at) < julianday(?)",
-        Clock.day_bounds(),
+        "SELECT COUNT(*) AS cnt FROM history h LEFT JOIN jobs j ON j.id = h.job_id "
+        "WHERE h.action IN ('sent', 'manual_sent', 'follow_up_sent') "
+        "AND COALESCE(NULLIF(j.source_platform, ''), 'boss') = ? "
+        "AND julianday(h.created_at) >= julianday(?) AND julianday(h.created_at) < julianday(?)",
+        (platform, *Clock.day_bounds()),
     ).fetchone()["cnt"]
+
+
+# A job that was sent or answered stays counted after it moves on, e.g. to "rejected".
+_WAS_SENT_SQL = """(status IN ('sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent', 'manual_sent')
+    OR EXISTS (SELECT 1 FROM history h WHERE h.job_id = jobs.id
+        AND h.action IN ('sent', 'manual_sent', 'follow_up_sent')))"""
+_WAS_ANSWERED_SQL = f"""(status IN ('replied', 'resume_sent', 'needs_resume')
+    OR EXISTS (SELECT 1 FROM history h WHERE h.job_id = jobs.id
+        AND (h.action IN ('hr_reply_detected', 'replied', 'auto_replied', 'needs_resume', 'resume_sent')
+            OR (h.action = 'rejected' AND h.detail = '{HR_REJECTED_DETAIL}'))))"""
 
 
 def get_funnel_stats(conn: sqlite3.Connection, *, today: bool = False) -> dict[str, int]:
@@ -1653,14 +1671,9 @@ def get_funnel_stats(conn: sqlite3.Connection, *, today: bool = False) -> dict[s
                     AND score_reason NOT LIKE 'AI 评分失败:%'
                     AND score_reason NOT LIKE '评分失败:%')
             ) AS "AI评分",
-            COUNT(*) FILTER (WHERE status IN
-                ('approved', 'sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent', 'manual_sent')
-            ) AS "人工确认",
-            COUNT(*) FILTER (WHERE status IN
-                ('sent', 'replied', 'resume_sent', 'needs_resume', 'follow_up_sent', 'manual_sent')
-                OR EXISTS (SELECT 1 FROM history h WHERE h.job_id = jobs.id AND h.action = 'manual_sent')
-            ) AS "发送",
-            COUNT(*) FILTER (WHERE status IN ('replied', 'resume_sent', 'needs_resume')) AS "回复",
+            COUNT(*) FILTER (WHERE status = 'approved' OR {_WAS_SENT_SQL}) AS "人工确认",
+            COUNT(*) FILTER (WHERE {_WAS_SENT_SQL}) AS "发送",
+            COUNT(*) FILTER (WHERE {_WAS_ANSWERED_SQL}) AS "回复",
             COUNT(*) FILTER (WHERE status = 'resume_sent') AS "简历已发",
             COUNT(*) FILTER (WHERE status = 'needs_resume') AS "待手动发简历",
             COUNT(*) FILTER (WHERE TRIM(resume_path) != '') AS "简历生成",
@@ -1708,7 +1721,7 @@ def get_top_companies(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
 HISTORY_CATEGORIES = {
     "pending_reply": ("reply_pending", "hr_reply_detected"),
     "resume_request": ("needs_resume", "resume_failed", "resume_sent", "resume_failed_dismissed", "resume_request"),
-    "follow_up": ("follow_up_sent", "follow_up_pending", "follow_up"),
+    "follow_up": ("follow_up_sent", "follow_up_skipped", "follow_up_pending", "follow_up"),
     "replied": ("replied", "auto_replied"),
 }
 

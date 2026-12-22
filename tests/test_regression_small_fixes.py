@@ -633,11 +633,13 @@ class DashboardPageTests(unittest.TestCase):
         self.assertIn('data-sender="hr"', self.outreach_source)
         self.assertIn('data-sender="system"', self.outreach_source)
         self.assertIn("data-sender={sender}", self.outreach_source)
-        self.assertIn("建议回复（改好后由你确认发送）", self.outreach_source)
+        self.assertIn("建议回复（可修改，点「确认发送」才会发给 HR）", self.outreach_source)
         self.assertIn("value={draftFor(item)}", self.outreach_source)
         self.assertIn("[item.id]: event.target.value", self.outreach_source)
-        self.assertIn("onClick={() => handleSendReply(item)}", self.outreach_source)
-        self.assertIn("确认回复", self.outreach_source)
+        self.assertIn("onClick={() => void handleReply(item, true)}", self.outreach_source)
+        self.assertIn("onClick={() => void handleReply(item, false)}", self.outreach_source)
+        self.assertIn("确认发送", self.outreach_source)
+        self.assertIn("我已手动回复", self.outreach_source)
 
     def test_monitor_replied_tab_keeps_each_outbound_round(self):
         self.assertIn("key: 'replied'", self.outreach_source)

@@ -6,6 +6,7 @@ import time
 from collections import deque
 from datetime import datetime
 from itertools import pairwise
+from pathlib import Path
 from threading import Event
 
 from careerflow.clock import Clock
@@ -210,5 +211,11 @@ class ProgressiveBackoff:
 
 
 def should_take_day_off(probability: float = 0.05) -> bool:
-    """Random chance to skip a day entirely (anti-pattern detection)."""
-    return random.random() < probability
+    """Random chance to skip a day entirely (anti-pattern detection).
+
+    The draw is fixed for a local calendar day, so every batch, platform and process
+    on this computer gets the same answer until midnight. Setting the probability to
+    0 ends a rest day immediately.
+    """
+    draw = random.Random(f"{Path.home()}|{Clock.localnow().date().isoformat()}").random()
+    return draw < probability

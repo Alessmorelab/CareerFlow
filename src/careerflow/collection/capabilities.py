@@ -20,5 +20,18 @@ PLATFORM_CAPABILITIES: dict[str, frozenset[str]] = {
 }
 
 
+def configured_platform_order(config: dict) -> list[str]:
+    """Return the platforms a collection without explicit options will really use."""
+    platforms = config.get("platforms") if isinstance(config.get("platforms"), dict) else {}
+    collection = config.get("collection") if isinstance(config.get("collection"), dict) else {}
+    enabled = [
+        name for name in PLATFORM_LABELS
+        if isinstance(settings := platforms.get(name, {}), dict) and settings.get("enabled", name == "boss")
+    ]
+    configured = collection.get("default_order")
+    order = configured if isinstance(configured, list) else ["boss"]
+    return [name for name in order if name in enabled] or enabled
+
+
 def platform_supports(platform: str, capability: str) -> bool:
     return capability in PLATFORM_CAPABILITIES.get(str(platform), frozenset())

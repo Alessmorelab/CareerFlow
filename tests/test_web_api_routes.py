@@ -1675,12 +1675,12 @@ class WebApiRouteTests(unittest.TestCase):
         def wait_for_stop(task, config):
             task.stop_requested.wait(timeout=1)
 
-        runner = WorkbenchTaskRunner({"monitor": wait_for_stop})
+        runner = WorkbenchTaskRunner({"deliver": wait_for_stop})
         deadline = datetime.now() + timedelta(milliseconds=50)
 
         # Act
         with patch("careerflow.web.tasks._deadline_from_config", return_value=deadline):
-            task = runner.start("monitor", {"throttle": {"send_windows": ["09:00-16:00"]}})
+            task = runner.start("deliver", {"throttle": {"send_windows": ["09:00-16:00"]}})
             runner.wait(timeout=1)
         result = runner.status()["last_task"]
 
@@ -1694,12 +1694,12 @@ class WebApiRouteTests(unittest.TestCase):
     def test_task_runner_does_not_start_after_today_deadline(self):
         # Arrange
         executed = Event()
-        runner = WorkbenchTaskRunner({"monitor": lambda task, config: executed.set()})
+        runner = WorkbenchTaskRunner({"deliver": lambda task, config: executed.set()})
         deadline = datetime.now() - timedelta(minutes=1)
 
         # Act
         with patch("careerflow.web.tasks._deadline_from_config", return_value=deadline):
-            task = runner.start("monitor", {"throttle": {"send_windows": ["09:00-16:00"]}})
+            task = runner.start("deliver", {"throttle": {"send_windows": ["09:00-16:00"]}})
 
         # Assert
         self.assertEqual(task["status"], "stopped")
@@ -1827,7 +1827,7 @@ class WebApiRouteTests(unittest.TestCase):
         self.assertTrue(any("继续进入发送流程" in message for message in logs))
         self.assertEqual(task.metrics.get("send_success"), 1)
 
-    def test_web_api_manual_sent_records_external_send_and_counts_daily_quota(self):
+    def test_web_api_manual_sent_records_external_send_without_using_boss_quota(self):
         with tempfile.TemporaryDirectory() as tmp:
             base_dir = Path(tmp)
             db = get_db(base_dir / "data" / "careerflow.db")
@@ -1861,7 +1861,8 @@ class WebApiRouteTests(unittest.TestCase):
         self.assertTrue(status.startswith("200"), body)
         self.assertEqual(json.loads(body)["affected_count"], 1)
         self.assertTrue(workbench_status.startswith("200"), workbench_body)
-        self.assertEqual(json.loads(workbench_body)["send_quota"]["sent"], 1)
+        self.assertEqual(json.loads(workbench_body)["send_quota"]["sent"], 0)
+        self.assertEqual(json.loads(workbench_body)["funnel_today"]["发送"], 1)
         self.assertEqual(row["status"], "sent")
         self.assertEqual([item["action"] for item in history], ["manual_sent"])
 
@@ -4702,6 +4703,150 @@ class WebApiRouteTests(unittest.TestCase):
                 db.close()
             self.assertEqual(row["resume_review_status"], "ready")
             self.assertIsNotNone(row["resume_reviewed_at"])
+
+    def test_web_api_job_resume_generate_works_for_boss_and_readonly_platforms(self):
+        from careerflow.config import save_config
+
+        for platform, job_id in (("boss", "gen-boss-1"), ("zhilian", "zhilian:gen-zl-1"), ("shixiseng", "shixiseng:gen-sxs-1")):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                base_resume = root / "data" / "resumes" / "master.md"
+                base_resume.parent.mkdir(parents=True, exist_ok=True)
+                base_resume.write_text("# 候选人\n\n## 教育经历\n本科\n", encoding="utf-8")
+                save_config(
+                    {
+                        "profile": {"resume_path": str(base_resume)},
+                        "ai": {"service": "deepseek", "api_key": "sk-test-generate"},
+                    },
+                    root / "config.yaml",
+                )
+                db = get_db(root / "data" / "careerflow.db")
+                try:
+                    job_data = _job(job_id)
+                    job_data["source_platform"] = platform
+                    insert_job(db, job_data)
+                    update_job_status(db, job_id, "ready")
+                finally:
+                    db.close()
+
+                server.set_base_dir(root)
+                fake_pdf = root / "data" / "resumes" / f"{job_id.replace(':', '_')}.pdf"
+                fake_md = fake_pdf.with_suffix(".md")
+                fake_png = fake_pdf.with_suffix(".png")
+                fake_pdf.write_bytes(b"%PDF-1.4")
+                fake_md.write_text("# 候选人\n\n## 教育经历\n本科\n", encoding="utf-8")
+                fake_png.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+                def fake_generate(target_job_id, _cfg):
+                    conn = get_db(root / "data" / "careerflow.db")
+                    try:
+                        conn.execute(
+                            """
+                            UPDATE jobs
+                            SET resume_path = ?, resume_source_path = ?, resume_image_path = ?,
+                                resume_review_status = 'needs_review'
+                            WHERE id = ?
+                            """,
+                            (str(fake_pdf), str(fake_md), str(fake_png), target_job_id),
+                        )
+                        conn.commit()
+                    finally:
+                        conn.close()
+                    return fake_pdf
+
+                with patch("careerflow.ai.resume.generate_tailored_resume", side_effect=fake_generate):
+                    status, _, body = self._request(
+                        f"/api/jobs/{job_id}/resume/generate",
+                        method="POST",
+                        json_body={},
+                    )
+
+                self.assertTrue(status.startswith("200"), body)
+                payload = json.loads(body)
+                self.assertTrue(payload["success"])
+                self.assertTrue(payload["pdf_ready"])
+                self.assertEqual(payload["resume_path"], fake_pdf.name)
+                self.assertNotIn(str(root), body)
+                self.assertEqual(payload["image_url"], f"/api/jobs/{job_id}/outreach-resume/image")
+
+                verify_db = get_db(root / "data" / "careerflow.db")
+                try:
+                    job_status = verify_db.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()["status"]
+                    actions = [
+                        r["action"]
+                        for r in verify_db.execute("SELECT action FROM history WHERE job_id = ?", (job_id,)).fetchall()
+                    ]
+                finally:
+                    verify_db.close()
+                self.assertEqual(job_status, "ready")
+                self.assertIn("tailored_resume_generated", actions)
+
+    def test_web_api_job_resume_generate_requires_resume_and_api_key(self):
+        from careerflow.config import save_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = get_db(root / "data" / "careerflow.db")
+            try:
+                insert_job(db, _job("gen-missing-prereq"))
+            finally:
+                db.close()
+            server.set_base_dir(root)
+
+            status, _, body = self._request("/api/jobs/gen-missing-prereq/resume/generate", method="POST", json_body={})
+            self.assertTrue(status.startswith("400"), body)
+            self.assertIn("上传基础简历", body)
+
+            base_resume = root / "data" / "resumes" / "master.md"
+            base_resume.parent.mkdir(parents=True, exist_ok=True)
+            base_resume.write_text("# 候选人\n", encoding="utf-8")
+            save_config({"profile": {"resume_path": str(base_resume)}}, root / "config.yaml")
+
+            with patch("careerflow.web.jobs.get_ai_api_key", return_value=""):
+                status, _, body = self._request(
+                    "/api/jobs/gen-missing-prereq/resume/generate", method="POST", json_body={}
+                )
+            self.assertTrue(status.startswith("400"), body)
+            self.assertIn("API Key", body)
+
+    def test_outreach_resume_save_works_for_readonly_platform(self):
+        from careerflow.config import save_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_resume = root / "data" / "resumes" / "master.md"
+            base_resume.parent.mkdir(parents=True, exist_ok=True)
+            base_resume.write_text(
+                "# 候选人\n\n## 基本信息\n北京\n\n## 个人优势\n扎实\n\n## 工作经历\n### 示例公司｜工程师\n- 负责开发。\n\n## 教育经历\n本科\n\n## 相关技能\nPython\n",
+                encoding="utf-8",
+            )
+            save_config({"profile": {"resume_path": str(base_resume)}}, root / "config.yaml")
+            db = get_db(root / "data" / "careerflow.db")
+            try:
+                job_data = _job("zhilian:edit-zl-1")
+                job_data["source_platform"] = "zhilian"
+                insert_job(db, job_data)
+            finally:
+                db.close()
+            server.set_base_dir(root)
+
+            edited = (
+                "# 候选人\n\n## 基本信息\n北京\n\n## 个人优势\nPython 后端经验\n\n"
+                "## 工作经历\n### 示例公司｜工程师\n- 负责后端开发。\n\n## 教育经历\n本科\n\n## 相关技能\nPython\n"
+            )
+            with (
+                patch("careerflow.ai.resume._render_png", return_value=True),
+                patch("careerflow.ai.resume._render_pdf", return_value=True),
+            ):
+                status, _, body = self._request(
+                    "/api/jobs/zhilian:edit-zl-1/outreach-resume",
+                    method="PUT",
+                    json_body={"markdown": edited, "source": "human_edit"},
+                )
+            self.assertTrue(status.startswith("200"), body)
+            payload = json.loads(body)
+            self.assertTrue(payload["success"])
+            self.assertTrue(payload["pdf_ready"])
 
     def test_greeting_selection_during_send_cannot_change_sent_text(self):
         from careerflow.executor.sender import send_greetings

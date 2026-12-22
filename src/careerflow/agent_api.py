@@ -11,7 +11,8 @@ import re
 from copy import deepcopy
 from typing import Any
 
-from careerflow.config import DEFAULT_SCORE_THRESHOLD
+from careerflow.collection.capabilities import configured_platform_order
+from careerflow.config import DEFAULT_SCORE_THRESHOLD, DEFAULTS
 
 AGENT_API_VERSION = "v1"
 PLATFORMS = ("boss", "zhilian", "51job", "liepin", "shixiseng")
@@ -35,7 +36,7 @@ def validate_agent_evaluations(value: Any, threshold: int) -> list[dict[str, Any
     if len(value) > _MAX_AGENT_EVALUATIONS:
         raise AgentRequestError(f"每次最多提交 {_MAX_AGENT_EVALUATIONS} 个岗位评估")
 
-    from careerflow.ai.scorer import build_score_trace, validate_structured_score_payload
+    from careerflow.ai.scorer import build_score_trace, structured_score_errors, validate_structured_score_payload
 
     evaluations: list[dict[str, Any]] = []
     seen_job_ids: set[str] = set()
@@ -49,16 +50,22 @@ def validate_agent_evaluations(value: Any, threshold: int) -> list[dict[str, Any
             raise AgentRequestError("同一岗位不能重复提交评分")
         seen_job_ids.add(job_id)
 
+        score_errors = structured_score_errors(item.get("score"))
         score_result = validate_structured_score_payload(item.get("score"))
-        if score_result is None:
-            raise AgentRequestError("score 必须符合 CareerFlow 的完整结构化评分格式")
+        if score_errors or score_result is None:
+            raise AgentRequestError(f"岗位 {job_id} 的 score 不符合结构化评分格式：{'；'.join(score_errors)}")
 
         passed = score_result.score >= threshold
         greeting_value = item.get("greeting")
         if passed:
-            greeting = _validated_agent_greeting(greeting_value)
+            try:
+                greeting = _validated_agent_greeting(greeting_value)
+            except AgentRequestError as exc:
+                raise AgentRequestError(f"岗位 {job_id}：{exc}") from exc
         elif greeting_value is not None:
-            raise AgentRequestError("未达到通过线的岗位不能附带 greeting")
+            raise AgentRequestError(
+                f"岗位 {job_id} 封顶后得分 {score_result.score}，未达到通过线 {threshold}，不能附带 greeting"
+            )
         else:
             greeting = ""
 
@@ -88,15 +95,15 @@ def agent_preferences(config: dict[str, Any]) -> dict[str, Any]:
     """Return the editable preference view without exposing credentials."""
     profile = config.get("profile") if isinstance(config.get("profile"), dict) else {}
     search = config.get("search") if isinstance(config.get("search"), dict) else {}
-    collection = config.get("collection") if isinstance(config.get("collection"), dict) else {}
     scoring = config.get("scoring") if isinstance(config.get("scoring"), dict) else {}
     platforms = config.get("platforms") if isinstance(config.get("platforms"), dict) else {}
 
-    platform_order = [
-        platform for platform in collection.get("default_order", []) if platform in PLATFORMS
-    ]
-    if not platform_order:
-        platform_order = [platform for platform in PLATFORMS if isinstance(platforms.get(platform), dict) and platforms[platform].get("enabled")]
+    platform_order = configured_platform_order(config)
+    # Collection reads platform settings first. The Web workbench only updates
+    # those, so the shared ``search`` section can be stale.
+    primary = platforms.get(platform_order[0]) if platform_order else None
+    primary_search = primary.get("search") if isinstance(primary, dict) else None
+    primary_search = primary_search if isinstance(primary_search, dict) else {}
 
     max_pages: dict[str, int] = {}
     for platform in PLATFORMS:
@@ -105,12 +112,16 @@ def agent_preferences(config: dict[str, Any]) -> dict[str, Any]:
         value = platform_search.get("max_pages", search.get("max_pages", 3))
         try:
             max_pages[platform] = int(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             max_pages[platform] = 3
 
     return {
-        "keywords": _string_list(search.get("keywords")),
-        "cities": _string_list(search.get("cities")) or _string_list(profile.get("target_cities")),
+        "keywords": _string_list(primary_search.get("keywords")) or _string_list(search.get("keywords")),
+        "cities": (
+            _string_list(primary_search.get("cities"))
+            or _string_list(search.get("cities"))
+            or _string_list(profile.get("target_cities"))
+        ),
         "salary": {
             "min": _number(profile.get("salary_min"), 0),
             "max": _number(profile.get("salary_max"), 0),
@@ -180,14 +191,17 @@ def apply_preferences(config: dict[str, Any], preferences: Any) -> tuple[dict[st
     if "score_threshold" in preferences:
         scoring["threshold"] = _validated_number("score_threshold", preferences["score_threshold"], 0, 100)
 
-    platform_order = _validated_platform_order(preferences["platform_order"]) if "platform_order" in preferences else [
-        platform for platform in collection.get("default_order", []) if platform in PLATFORMS
-    ]
+    platform_order = (
+        _validated_platform_order(preferences["platform_order"])
+        if "platform_order" in preferences
+        else configured_platform_order(config)
+    )
     if "platform_order" in preferences:
         collection["default_order"] = platform_order
         for platform in PLATFORMS:
             platform_config = _nested_mapping(platforms, platform)
             platform_config["enabled"] = platform in platform_order
+        _inherit_search_preferences(config, platforms, platform_order)
 
     target_platforms = platform_order or ["boss"]
     if "keywords" in preferences or "cities" in preferences or "max_pages" in preferences:
@@ -196,12 +210,7 @@ def apply_preferences(config: dict[str, Any], preferences: Any) -> tuple[dict[st
             if "keywords" in preferences:
                 platform_search["keywords"] = list(search["keywords"])
             if "cities" in preferences:
-                platform_search["cities"] = list(search["cities"])
-                city_codes = platform_search.get("city_codes")
-                if isinstance(city_codes, dict):
-                    platform_search["city_codes"] = {
-                        city: code for city, code in city_codes.items() if city in search["cities"]
-                    }
+                _set_platform_cities(platform_search, search["cities"])
 
     if "max_pages" in preferences:
         max_pages = _validated_max_pages(preferences["max_pages"], target_platforms)
@@ -210,6 +219,33 @@ def apply_preferences(config: dict[str, Any], preferences: Any) -> tuple[dict[st
             _nested_mapping(_nested_mapping(platforms, platform), "search")["max_pages"] = value
 
     return updated, _changes(config, updated)
+
+
+def _inherit_search_preferences(config: dict[str, Any], platforms: dict[str, Any], platform_order: list[str]) -> None:
+    """Give a selected platform the current keywords and cities until it has its own."""
+    current = agent_preferences(config)
+    for platform in platform_order:
+        platform_search = _nested_mapping(_nested_mapping(platforms, platform), "search")
+        defaults = DEFAULTS["platforms"][platform]["search"]
+        # A newly enabled platform may still carry a shipped default city that
+        # the user never chose. An already enabled one keeps its own value.
+        newly_enabled = platform not in current["platform_order"]
+
+        def unset(field: str) -> bool:
+            value = platform_search.get(field)
+            return not value or (newly_enabled and value == defaults[field])
+
+        if current["keywords"] and unset("keywords"):
+            platform_search["keywords"] = list(current["keywords"])
+        if current["cities"] and unset("cities"):
+            _set_platform_cities(platform_search, current["cities"])
+
+
+def _set_platform_cities(platform_search: dict[str, Any], cities: list[str]) -> None:
+    platform_search["cities"] = list(cities)
+    city_codes = platform_search.get("city_codes")
+    if isinstance(city_codes, dict):
+        platform_search["city_codes"] = {city: code for city, code in city_codes.items() if city in cities}
 
 
 def _mapping(root: dict[str, Any], key: str) -> dict[str, Any]:
@@ -225,13 +261,13 @@ def _nested_mapping(root: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def _string_list(value: Any) -> list[str]:
-    return [str(item).strip() for item in value] if isinstance(value, list) else []
+    return [text for item in value if (text := str(item or "").strip())] if isinstance(value, list) else []
 
 
 def _number(value: Any, fallback: int) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return fallback
 
 
@@ -263,8 +299,10 @@ def _validated_number(field: str, value: Any, minimum: int, maximum: int) -> int
         raise AgentRequestError(f"{field} 必须是数字")
     try:
         result = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise AgentRequestError(f"{field} 必须是数字") from exc
+    if isinstance(value, float) and result != value:
+        raise AgentRequestError(f"{field} 必须是整数")
     if not minimum <= result <= maximum:
         raise AgentRequestError(f"{field} 必须在 {minimum}-{maximum} 之间")
     return result

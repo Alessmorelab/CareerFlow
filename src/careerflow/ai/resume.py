@@ -1088,8 +1088,6 @@ def save_resume_draft(
         if not row:
             raise KeyError(job_id)
         job = dict(row)
-        if job.get("source_platform", "boss") != "boss":
-            raise ValueError("该平台不支持定制简历投递流程")
         candidate = _remove_recruiter_company_references(candidate, job)
         base_path = configured_resume_file(config)
         if not base_path or not base_path.is_file():
@@ -1142,8 +1140,6 @@ def generate_tailored_resume(job_id: str, config: dict) -> Path | None:
             return fail(f"未找到岗位 ID：{job_id}")
 
         job = dict(row)
-        if job.get("source_platform", "boss") != "boss":
-            return fail("该平台不支持定制简历投递流程")
 
         # Load base resume
         resume_path = configured_resume_file(config)

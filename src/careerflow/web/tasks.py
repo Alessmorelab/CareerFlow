@@ -7,7 +7,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from threading import Event, Lock, RLock, Thread, Timer
 from typing import Any
 from uuid import uuid4
@@ -296,8 +296,15 @@ class WorkbenchTaskRunner:
                 task.context.clear()
 
     def _stop_at_deadline(self, task_id: str) -> None:
+        with self._lock:
+            task = self._tasks.get(task_id)
+        reason = (
+            "已到发送时间窗口截止时间，后台自动停止"
+            if task is None or task.mode == "deliver"
+            else "今天已结束，后台自动停止；明天需要时请重新启动"
+        )
         try:
-            self.stop(task_id, "已到发送时间窗口截止时间，后台自动停止")
+            self.stop(task_id, reason)
         except KeyError:
             return
 
@@ -309,9 +316,17 @@ class WorkbenchTaskRunner:
 
 
 def _deadline_from_config(mode: str, config: dict) -> datetime | None:
-    """Resolve the automatic stop deadline for long-running/send tasks."""
+    """Resolve the automatic stop deadline for long-running/send tasks.
+
+    Delivery has nothing left to do once the last send window closes. Collecting, scoring
+    and noticing replies do not depend on that window, so the other tasks run until local
+    midnight; they still end with the day instead of visiting the platform all night.
+    """
     if mode not in DEADLINE_MODES:
         return None
     throttle = config.get("throttle", {}) if isinstance(config, dict) else {}
     windows = throttle.get("send_windows", list(DEFAULT_SEND_WINDOWS))
-    return SendWindowChecker(windows).latest_end_datetime()
+    window_end = SendWindowChecker(windows).latest_end_datetime()
+    if mode == "deliver" or window_end is None:
+        return window_end
+    return datetime.combine(window_end.date() + timedelta(days=1), time.min)

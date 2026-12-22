@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Event, Lock
 
 from careerflow.ai.credentials import get_ai_api_key
+from careerflow.browser.ownership import browser_released
 from careerflow.collection.orchestrator import CollectionOrchestrator, normalize_collection_options
 from careerflow.config import DEFAULT_SCORE_THRESHOLD
 from careerflow.db import (
@@ -338,7 +339,26 @@ class WorkflowService:
         with queue_lock:
             pending = list(task.context.get("pending_monitor_deliveries", []))
             task.context["pending_monitor_deliveries"] = []
+            task.context["monitor_delivering"] = bool(pending)
         return pending
+
+    def _only_monitoring(self) -> bool:
+        """Whether the active task just watches replies.
+
+        Monitoring touches only jobs that were already sent, which the job actions of the
+        dashboard refuse anyway, so it does not have to block them. Deliveries queued on
+        the monitor do use the job pool.
+        """
+        task = self.task_runner.active_runtime_task()
+        queue_lock = task.context.get("monitor_queue_lock") if task else None
+        if queue_lock is None:
+            return False
+        with queue_lock:
+            return bool(
+                task.context.get("monitoring")
+                and not task.context.get("monitor_delivering")
+                and not task.context.get("pending_monitor_deliveries")
+            )
 
     def _execute_monitor(self, task: WorkbenchTask, config: dict, *, initial_cooldown: bool = False) -> None:
         task.report("monitoring")
@@ -363,8 +383,11 @@ class WorkflowService:
         wakeup_event = task.context.setdefault("monitor_wakeup_event", Event())
         task.context["monitoring"] = True
         try:
-            if initial_cooldown and wait_for_initial_monitor_cooldown(task, config, self._log):
-                return
+            if initial_cooldown:
+                with browser_released(task.stop_requested):
+                    cancelled = wait_for_initial_monitor_cooldown(task, config, self._log)
+                if cancelled or task.stop_requested.is_set():
+                    return
             while not task.stop_requested.is_set():
                 for batch in self._take_monitor_deliveries(task):
                     deliver_config = dict(config)
@@ -375,6 +398,7 @@ class WorkflowService:
                     self._execute_deliver(task, deliver_config)
                     if task.stop_requested.is_set():
                         return
+                task.context["monitor_delivering"] = False
                 task.report("monitoring")
                 self._log(task, "执行一轮监测")
                 summary = monitor_and_send_resumes(monitor_config)
@@ -395,9 +419,12 @@ class WorkflowService:
                     task.stop_requested.set()
                     self._log(task, reason)
                     return
+                if summary.get("outside_window"):
+                    self._log(task, "当前不在发送时间窗口内：本轮只检查回复，没有发送消息")
                 self._log(task, f"本轮监测完成，{interval_min:g} 分钟后再次检查")
-                wakeup_event.wait(interval_sec)
-                wakeup_event.clear()
+                with browser_released(task.stop_requested):
+                    wakeup_event.wait(interval_sec)
+                    wakeup_event.clear()
         finally:
             from careerflow.executor.monitor import close_monitor_chat_target
 
