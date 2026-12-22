@@ -58,16 +58,21 @@ function activePortFiles() {
   return [];
 }
 
+async function isOpen(port) {
+  // Chrome listens on ::1 when 127.0.0.1 is taken as it starts.
+  return await checkPort(port) || checkPort(port, '::1');
+}
+
 async function detectChromePort() {
   for (const filePath of activePortFiles()) {
     try {
       const lines = fs.readFileSync(filePath, 'utf8').trim().split(/\r?\n/).filter(Boolean);
       const port = parseInt(lines[0], 10);
-      if (port > 0 && port < 65536 && await checkPort(port)) return port;
+      if (port > 0 && port < 65536 && await isOpen(port)) return port;
     } catch {}
   }
   for (const port of COMMON_PORTS) {
-    if (await checkPort(port)) return port;
+    if (await isOpen(port)) return port;
   }
   return null;
 }

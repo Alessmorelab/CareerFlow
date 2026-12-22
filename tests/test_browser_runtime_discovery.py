@@ -133,12 +133,13 @@ class _FakeCdp:
     WebSocket path recorded in ``DevToolsActivePort`` speaks CDP.
     """
 
-    def __init__(self, ws_only=False):
+    def __init__(self, ws_only=False, host="127.0.0.1", port=0):
         self.ws_path = "/devtools/browser/fake"
         self._ws_only = ws_only
-        self._server = socket.socket()
+        self._url_host = f"[{host}]" if ":" in host else host
+        self._server = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
         self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._server.bind(("127.0.0.1", 0))
+        self._server.bind((host, port))
         self._server.listen(8)
         self.port = int(self._server.getsockname()[1])
         self._stop = threading.Event()
@@ -172,7 +173,7 @@ class _FakeCdp:
                 body = json.dumps({
                     "Browser": "Chrome/124.0.0.0",
                     "Protocol-Version": "1.3",
-                    "webSocketDebuggerUrl": f"ws://127.0.0.1:{self.port}{self.ws_path}",
+                    "webSocketDebuggerUrl": f"ws://{self._url_host}:{self.port}{self.ws_path}",
                 }).encode()
                 conn.sendall(
                     b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -363,6 +364,24 @@ class BrowserRuntimeDiscoveryTests(unittest.TestCase):
         self.assertEqual(health["chromePort"], self.fake.port)
         self.assertEqual(health["connected"], True)
         self.assertEqual(health["browserProduct"], "Chrome/124.0.0.0")
+
+    def test_chrome_on_the_ipv6_loopback_is_found(self):
+        """Chrome falls back to ::1 when something else holds 127.0.0.1 as it starts."""
+        self.fake.close()
+        try:
+            self.fake = _FakeCdp(host="::1", port=self.decoy.port)
+        except OSError as exc:
+            self.skipTest(f"no IPv6 loopback here: {exc}")
+        for name, content in (("chrome_ports", ""), ("DevToolsActivePort", f"{self.fake.port}\n{self.fake.ws_path}\n")):
+            with self.subTest(found_by=name):
+                self._start_proxy_with_active_port_file(content, chrome_ports=self.fake.port if not content else _free_port())
+                base = self._wait_for_targets()
+                _, health = _http_json(base + "/health")
+                self.assertEqual(health["chromePort"], self.fake.port)
+                self.assertEqual(health["browserProduct"], "Chrome/124.0.0.0")
+                self.process.terminate()
+                self.process.wait(timeout=10)
+                self.proxy_port = _free_port()
 
     def test_decoy_port_is_not_a_devtools_endpoint(self):
         """Keep the fixture honest: the decoy must fail the /json/version probe."""

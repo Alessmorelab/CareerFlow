@@ -94,6 +94,10 @@ const pending = new Map();
 const sessions = new Map();
 const attaching = new Map();
 const portGuardedSessions = new Set();
+// Chrome listens on ::1 instead when 127.0.0.1 is taken as it starts, for
+// example by the debug Chrome it is replacing.
+const LOOPBACK_HOSTS = ['127.0.0.1', '::1'];
+let chromeHost = LOOPBACK_HOSTS[0];
 let chromePort = null;
 let chromeWsPath = null;
 let chromeWsUrl = null;
@@ -147,9 +151,13 @@ function checkPort(port, host = '127.0.0.1', timeoutMs = 2000) {
   });
 }
 
-async function getChromeVersion(port) {
+function hostPort(host, port) {
+  return host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
+}
+
+async function getChromeVersion(port, host) {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000), redirect: 'error' });
+    const response = await fetch(`http://${hostPort(host, port)}/json/version`, { signal: AbortSignal.timeout(2000), redirect: 'error' });
     if (!response.ok) return null;
     const data = await response.json();
     if (!data.webSocketDebuggerUrl) return null;
@@ -174,7 +182,7 @@ function normalizeDevtoolsWsPath(wsPath) {
   return wsPath;
 }
 
-function probeDevtoolsWsPath(port, wsPath, timeoutMs = 5000) {
+function probeDevtoolsWsPath(port, host, wsPath, timeoutMs = 5000) {
   // Chrome's default-profile "Allow remote debugging" toggle
   // (chrome://inspect/#remote-debugging) serves the browser DevTools endpoint
   // over WebSocket only: every /json/* request answers 404 while the path
@@ -184,7 +192,7 @@ function probeDevtoolsWsPath(port, wsPath, timeoutMs = 5000) {
   // Real Chrome took ~1.5s to answer the upgrade on a busy profile, so the
   // budget is deliberately well above the 2s used for the HTTP probe.
   return new Promise((resolve) => {
-    const socket = net.createConnection(port, '127.0.0.1');
+    const socket = net.createConnection(port, host);
     let head = '';
     let settled = false;
     const finish = (ok) => {
@@ -200,7 +208,7 @@ function probeDevtoolsWsPath(port, wsPath, timeoutMs = 5000) {
     socket.once('connect', () => {
       socket.write(
         `GET ${wsPath} HTTP/1.1\r\n`
-          + `Host: 127.0.0.1:${port}\r\n`
+          + `Host: ${hostPort(host, port)}\r\n`
           + 'Upgrade: websocket\r\n'
           + 'Connection: Upgrade\r\n'
           + `Sec-WebSocket-Key: ${randomBytes(16).toString('base64')}\r\n`
@@ -221,16 +229,18 @@ async function discoverChromePort() {
     try {
       const lines = fs.readFileSync(filePath, 'utf8').trim().split(/\r?\n/).filter(Boolean);
       const port = parseInt(lines[0], 10);
-      if (port > 0 && port < 65536 && await checkPort(port)) {
+      if (!(port > 0 && port < 65536)) continue;
+      for (const host of LOOPBACK_HOSTS) {
+        if (!await checkPort(port, host)) continue;
         const wsPath = normalizeDevtoolsWsPath(lines[1] || null);
-        const version = await getChromeVersion(port);
+        const version = await getChromeVersion(port, host);
         // A stale DevToolsActivePort can leave a port that accepts TCP but no
         // longer speaks CDP; require real CDP proof before trusting it,
         // otherwise fall through to the COMMON_PORTS probe below. Chrome does not
         // always expose /json/version, so a recorded path that actually upgrades
         // to a DevTools socket counts as proof too.
         const wsUrl = version?.webSocketDebuggerUrl
-          || (wsPath && await probeDevtoolsWsPath(port, wsPath) ? `ws://127.0.0.1:${port}${wsPath}` : null);
+          || (wsPath && await probeDevtoolsWsPath(port, host, wsPath) ? `ws://${hostPort(host, port)}${wsPath}` : null);
         if (!wsUrl) {
           continue;
         }
@@ -239,33 +249,34 @@ async function discoverChromePort() {
           : filePath.includes('Chrome Canary')
             ? 'Google Chrome Canary'
             : 'Google Chrome';
-        console.log(`[CareerFlow Browser Runtime] DevToolsActivePort: ${port}${wsPath ? ' with wsPath' : ''}`);
-        return { port, wsPath, wsUrl, product: version?.Browser || null, browserName };
+        console.log(`[CareerFlow Browser Runtime] DevToolsActivePort: ${hostPort(host, port)}${wsPath ? ' with wsPath' : ''}`);
+        return { host, port, wsPath, wsUrl, product: version?.Browser || null, browserName };
       }
     } catch {}
   }
 
   for (const port of COMMON_PORTS) {
-    if (await checkPort(port)) {
-      const version = await getChromeVersion(port);
+    for (const host of LOOPBACK_HOSTS) {
+      if (!await checkPort(port, host)) continue;
+      const version = await getChromeVersion(port, host);
       if (version?.webSocketDebuggerUrl) {
         const product = version.Browser || null;
         const browserName = browserNameFromProduct(product) || '未知浏览器';
-        console.log(`[CareerFlow Browser Runtime] Found Chrome debug port: ${port}`);
-        return { port, wsUrl: version.webSocketDebuggerUrl, product, browserName };
+        console.log(`[CareerFlow Browser Runtime] Found Chrome debug port: ${hostPort(host, port)}`);
+        return { host, port, wsUrl: version.webSocketDebuggerUrl, product, browserName };
       }
     }
   }
   return null;
 }
 
-function getWebSocketUrl(port, wsPath, wsUrl) {
+function getWebSocketUrl(host, port, wsPath, wsUrl) {
   try {
-    const url = new URL(wsUrl || wsPath || '', `ws://127.0.0.1:${port}`);
+    const url = new URL(wsUrl || wsPath || '', `ws://${hostPort(host, port)}`);
     if (url.protocol !== 'ws:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
         Number(url.port || 80) !== port || url.username || url.password || url.search || url.hash ||
         !url.pathname.startsWith('/devtools/browser/')) return null;
-    return `ws://127.0.0.1:${port}${url.pathname}`;
+    return `ws://${hostPort(host, port)}${url.pathname}`;
   } catch {
     return null;
   }
@@ -309,12 +320,13 @@ async function connect() {
 async function openConnection() {
   const discovered = await discoverChromePort();
   if (!discovered) throw new Error('Chrome debug port not found');
+  chromeHost = discovered.host;
   chromePort = discovered.port;
   chromeWsPath = discovered.wsPath || null;
   chromeWsUrl = discovered.wsUrl || null;
   chromeProduct = discovered.product || null;
   chromeName = discovered.browserName || null;
-  const wsUrl = getWebSocketUrl(chromePort, chromeWsPath, chromeWsUrl);
+  const wsUrl = getWebSocketUrl(chromeHost, chromePort, chromeWsPath, chromeWsUrl);
   if (!wsUrl) throw new Error('Chrome browser WebSocket URL not found');
 
   return new Promise((resolve, reject) => {
@@ -421,6 +433,7 @@ async function enablePortGuard(sessionId) {
       patterns: [
         { urlPattern: `http://127.0.0.1:${chromePort}/*`, requestStage: 'Request' },
         { urlPattern: `http://localhost:${chromePort}/*`, requestStage: 'Request' },
+        { urlPattern: `http://[::1]:${chromePort}/*`, requestStage: 'Request' },
       ],
     }, sessionId);
     if ([...sessions.values()].includes(sessionId)) portGuardedSessions.add(sessionId);

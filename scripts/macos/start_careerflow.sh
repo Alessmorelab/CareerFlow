@@ -86,7 +86,8 @@ launch_chrome() {
 # Chrome 136+ ignores --remote-debugging-port on the DEFAULT profile, so a
 # dedicated --user-data-dir is mandatory. Reuse it for the workbench tab too.
 CHROME_PROFILE="$HOME/.careerflow-chrome"
-DEBUG_URL="http://127.0.0.1:9222/json/version"
+# "localhost" also reaches ::1, where Chrome listens when 127.0.0.1:9222 is taken.
+DEBUG_URL="http://localhost:9222/json/version"
 WORKBENCH_URL="http://127.0.0.1:8686/"
 
 if [ "$SKIP_CHROME" -eq 0 ]; then
