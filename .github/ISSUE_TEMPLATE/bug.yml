@@ -1,0 +1,29 @@
+name: 遇到问题
+description: 报错、没有反应，或结果不对
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 请不要贴出 API Key、完整简历、手机号或 HR 的真实姓名。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 你做了什么、看到了什么、本来以为会怎样。可以附截图。
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 哪个招聘平台
+      options: [与平台无关, BOSS 直聘, 智联招聘, 前程无忧 51job, 猎聘, 实习僧]
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息
+      description: 在“系统配置 → 关于与备份”下载后贴在这里。工作台打不开时，请贴出 `careerflow start` 显示的内容。
+      render: text
+    validations:
+      required: true

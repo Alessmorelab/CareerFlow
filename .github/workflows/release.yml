@@ -1,0 +1,48 @@
+name: Release
+
+# 推送 v0.2.0 这样的标签时，构建安装包、确认它能装能跑，再发布到 Releases。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check that the tag, the version and the changelog agree
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "^__version__ = \"$version\"$" src/careerflow/__init__.py
+          grep -q "^## \[$version\]" CHANGELOG.md
+          awk -v head="## [$version]" 'index($0, head) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+      - name: Build
+        run: |
+          npm --prefix src/careerflow/web/frontend ci
+          npm --prefix src/careerflow/web/frontend run build
+          python -m pip install build==1.3.0
+          python -m build --wheel
+      - name: Try the package outside the repository
+        run: |
+          python -m venv "$RUNNER_TEMP/try"
+          "$RUNNER_TEMP/try/bin/pip" install -q -c constraints.txt dist/*.whl
+          cd "$RUNNER_TEMP"
+          export CAREERFLOW_HOME="$RUNNER_TEMP/home"
+          try/bin/careerflow start --no-open --port 8765
+          curl -fsS http://127.0.0.1:8765/ | grep -q careerflow-csrf-token
+          curl -fsS http://127.0.0.1:8765/api/setup
+          try/bin/careerflow stop --port 8765
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" dist/*.whl constraints.txt --title "CareerFlow $GITHUB_REF_NAME" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

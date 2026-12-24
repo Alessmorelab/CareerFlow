@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 常见问题
+    url: https://github.com/Alessmorelab/CareerFlow/blob/main/docs/FAQ.md
+    about: 连不上浏览器、AI 报错、备份和换电脑，先看这里
+  - name: 报告安全问题
+    url: https://github.com/Alessmorelab/CareerFlow/blob/main/SECURITY.md
+    about: 请不要在公开的 Issue 里写出细节

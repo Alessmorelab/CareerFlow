@@ -1,0 +1,15 @@
+name: 想法和建议
+description: 希望增加或改变的地方
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 你想解决什么问题
+      description: 说说你在求职的哪一步遇到了不方便，比直接写方案更有帮助。
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望怎么做（可选）
