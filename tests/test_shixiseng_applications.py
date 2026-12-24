@@ -806,7 +806,7 @@ window.addEventListener('load', () => {{
   console.log(JSON.stringify({{results, clicks}}));
 }});
 """
-    done = subprocess.run([node, "-e", program], capture_output=True, text=True, check=True, timeout=20)
+    done = subprocess.run([node, "-e", program], capture_output=True, text=True, encoding="utf-8", check=True, timeout=20)
     return json.loads(done.stdout)
 
 

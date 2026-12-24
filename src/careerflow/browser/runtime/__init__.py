@@ -181,6 +181,8 @@ def check_node_available() -> dict[str, Any]:
                 [executable, "--version"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=5,
             )
         except (OSError, subprocess.SubprocessError) as exc:

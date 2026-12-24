@@ -34,6 +34,7 @@
 
 ### 变更
 
+- 只维护 Windows 和 macOS，不再说明和测试 Linux。
 - 新安装默认使用 `claude-sonnet-5-6`。已有的模型设置不变。
 - 去掉没有作用的设置 `scoring.max_candidates`、`monitor.max_resume_sends_per_cycle`、`browser.site_patterns`，以及 `pdf` 可选依赖。
 - 前端依赖更新到没有已知漏洞的版本。

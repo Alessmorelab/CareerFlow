@@ -187,7 +187,7 @@ def test_concurrent_runner_starts_only_persist_winning_settings(tmp_path):
     def start(keyword):
         def persist():
             writes.append(keyword)
-            saved.write_text(keyword)
+            saved.write_text(keyword, encoding="utf-8")
         gate.wait(timeout=2)
         try:
             runner.start("collect", {"keyword": keyword}, before_start=persist)
@@ -202,7 +202,7 @@ def test_concurrent_runner_starts_only_persist_winning_settings(tmp_path):
             winners = [value for value in (first.result(timeout=2), second.result(timeout=2)) if value]
         assert len(winners) == 1
         assert writes == winners
-        assert saved.read_text() == winners[0]
+        assert saved.read_text(encoding="utf-8") == winners[0]
     finally:
         release.set()
         runner.wait(timeout=2)

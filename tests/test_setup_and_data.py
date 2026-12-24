@@ -227,7 +227,7 @@ def test_a_start_that_hangs_says_where(tmp_path):
         [sys.executable, "-c", "import time\nfrom careerflow.web import server\n"
          "def stuck_here(): time.sleep(1)\nwith server._explained_when_slow(0.2): stuck_here()\nprint('done')"],
         env={**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])},
-        cwd=tmp_path, capture_output=True, text=True, timeout=60,
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
     assert "stuck_here" in output.stderr and output.stdout.strip() == "done"
 

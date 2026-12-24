@@ -46,7 +46,7 @@ process.stdout.write(JSON.stringify(results));
 """
         result = subprocess.run(
             [node, "-e", harness], input=json.dumps({"script": JS_EXTRACT_LIST, "cases": [c for c, _ in cases]}),
-            capture_output=True, text=True, timeout=20, check=True,
+            capture_output=True, text=True, encoding="utf-8", timeout=20, check=True,
         )
         for (case, expected), actual in zip(cases, json.loads(result.stdout), strict=True):
             with self.subTest(case=case):

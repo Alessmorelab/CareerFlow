@@ -350,7 +350,7 @@ class WebApiRouteTests(unittest.TestCase):
     def test_run_server_uses_threaded_wsgi_server(self, run, _logging):
         with tempfile.TemporaryDirectory() as directory:
             frontend = Path(directory)
-            (frontend / "index.html").write_text("<head></head>")
+            (frontend / "index.html").write_text("<head></head>", encoding="utf-8")
             with patch.object(server, "frontend_dir", frontend), patch("careerflow.collection_session_store.list_sessions", return_value=[]):
                 server.run_server(open_browser=False)
 
@@ -659,7 +659,7 @@ class WebApiRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base_dir = Path(tmp)
             server.set_base_dir(base_dir)
-            (base_dir / "config.yaml").write_text(yaml.safe_dump({"profile": {"blocked_companies": ["Blocked"]}}))
+            (base_dir / "config.yaml").write_text(yaml.safe_dump({"profile": {"blocked_companies": ["Blocked"]}}), encoding="utf-8")
             db = get_db(base_dir / "data" / "careerflow.db")
             insert_job(db, _job("allowed"))
             insert_job(db, {**_job("blocked"), "company": "Blocked"})
@@ -1064,7 +1064,7 @@ class WebApiRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base_dir = Path(tmp)
             config_path = base_dir / "config.yaml"
-            config_path.write_text(yaml.safe_dump({"profile": {"blocked_companies": ["  BLOCKED  "]}}))
+            config_path.write_text(yaml.safe_dump({"profile": {"blocked_companies": ["  BLOCKED  "]}}), encoding="utf-8")
             db = get_db(base_dir / "data" / "careerflow.db")
             try:
                 for job_id, company, score, status_value in (
@@ -1093,7 +1093,7 @@ class WebApiRouteTests(unittest.TestCase):
                 self.assertEqual(payload["total"], 2)
                 self.assertEqual(payload["all_total"], 3)
 
-            config_path.write_text(yaml.safe_dump({"profile": {"blocked_companies": []}}))
+            config_path.write_text(yaml.safe_dump({"profile": {"blocked_companies": []}}), encoding="utf-8")
             status, _, body = self._request("/api/jobs/search?status=ready&sort_by=score")
             self.assertTrue(status.startswith("200"), body)
             payload = json.loads(body)
@@ -1111,7 +1111,7 @@ class WebApiRouteTests(unittest.TestCase):
     def test_job_search_combines_blacklist_with_city_filters_and_pagination(self):
         with tempfile.TemporaryDirectory() as tmp:
             base_dir = Path(tmp)
-            (base_dir / "config.yaml").write_text(yaml.safe_dump({"profile": {"blocked_companies": ["blocked"]}}))
+            (base_dir / "config.yaml").write_text(yaml.safe_dump({"profile": {"blocked_companies": ["blocked"]}}), encoding="utf-8")
             db = get_db(base_dir / "data" / "careerflow.db")
             try:
                 for job_id, company, city, score in (
@@ -1141,7 +1141,7 @@ class WebApiRouteTests(unittest.TestCase):
     def test_job_search_treats_blacklist_rules_as_literal_substrings(self):
         with tempfile.TemporaryDirectory() as tmp:
             base_dir = Path(tmp)
-            (base_dir / "config.yaml").write_text(yaml.safe_dump({"profile": {"blocked_companies": ["100%", "_hold", " "]}}))
+            (base_dir / "config.yaml").write_text(yaml.safe_dump({"profile": {"blocked_companies": ["100%", "_hold", " "]}}), encoding="utf-8")
             db = get_db(base_dir / "data" / "careerflow.db")
             try:
                 for job_id, company in (("percent", "100% Real"), ("underscore", "My_Holdings"), ("visible", "100x Real Holdings")):

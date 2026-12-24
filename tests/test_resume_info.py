@@ -242,7 +242,7 @@ class ResolveResumeFilesystemPathTests(unittest.TestCase):
 			self.assertEqual(resolved, (root / "resume.md").resolve())
 
 	def test_keeps_absolute_paths(self):
-		absolute = Path("/tmp/absolute-resume.md")
+		absolute = Path(tempfile.gettempdir()) / "absolute-resume.md"
 		self.assertEqual(resolve_resume_filesystem_path(absolute, Path("/other")), absolute.resolve())
 
 

@@ -12,6 +12,9 @@ INSTALL = REPO_ROOT / "scripts" / "install.sh"
 INSTALLER = REPO_ROOT / "scripts" / "macos" / "install_launcher.command"
 
 
+RUNS_BASH = os.name != "nt"
+
+
 class MacOSLauncherTests(unittest.TestCase):
 	def test_launcher_is_portable_and_leaves_starting_to_the_program(self):
 		text = LAUNCHER.read_text(encoding="utf-8")
@@ -31,11 +34,13 @@ class MacOSLauncherTests(unittest.TestCase):
 		self.assertIn("chmod +x", text)
 		self.assertNotIn("/Users/pikachu", text)
 
+	@unittest.skipUnless(RUNS_BASH, "file modes and bash belong to macOS")
 	def test_launcher_scripts_are_executable(self):
 		for script in (LAUNCHER, INSTALLER, INSTALL):
 			mode = script.stat().st_mode
 			self.assertTrue(mode & 0o100, f"{script.name} is not executable")
 
+	@unittest.skipUnless(RUNS_BASH, "file modes and bash belong to macOS")
 	def test_runner_handles_spaces_in_interpreter_path(self):
 		"""Fake interpreter under a space-containing directory must receive intact argv."""
 		with tempfile.TemporaryDirectory(prefix="Job Search ") as tmp:
@@ -54,7 +59,7 @@ class MacOSLauncherTests(unittest.TestCase):
 
 			result = subprocess.run(
 				["/bin/bash", str(LAUNCHER), "--skip-chrome", "--python-path", resolved_python],
-				capture_output=True, text=True, timeout=30,
+				capture_output=True, text=True, encoding="utf-8", timeout=30,
 			)
 			self.assertEqual(result.returncode, 0, result.stderr)
 			# One argv per line: the interpreter path must never be split at its spaces.
@@ -63,6 +68,7 @@ class MacOSLauncherTests(unittest.TestCase):
 				[resolved_python, "-m", "careerflow.main", "start", "--skip-chrome"],
 			)
 
+	@unittest.skipUnless(RUNS_BASH, "file modes and bash belong to macOS")
 	def test_installer_script_explains_an_old_python(self):
 		"""macOS ships Python 3.9, which cannot run CareerFlow."""
 		with tempfile.TemporaryDirectory() as tmp:
@@ -79,7 +85,7 @@ class MacOSLauncherTests(unittest.TestCase):
 			for name in ("dirname", "bash"):
 				(tools / name).symlink_to(shutil.which(name))
 			result = subprocess.run(
-				["/bin/bash", str(copy)], env={"PATH": str(tools)}, capture_output=True, text=True, timeout=30,
+				["/bin/bash", str(copy)], env={"PATH": str(tools)}, capture_output=True, text=True, encoding="utf-8", timeout=30,
 			)
 			self.assertEqual(result.returncode, 1)
 			self.assertIn("需要 Python 3.10", result.stderr)

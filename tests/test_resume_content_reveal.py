@@ -25,7 +25,7 @@ class ResumeDisplayHelperNodeTests(unittest.TestCase):
 			["node", "--experimental-strip-types", str(script)],
 			cwd=str(ROOT),
 			capture_output=True,
-			text=True,
+			text=True, encoding="utf-8",
 			check=False,
 		)
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

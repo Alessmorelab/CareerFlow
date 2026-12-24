@@ -199,7 +199,9 @@ class Clock:
         evaluator = original_connect(":memory:")
         old_tz = os.environ.get("TZ")
         os.environ["TZ"] = "Asia/Shanghai"
-        time.tzset()
+        # Windows cannot change the time zone of one program; its checks run in China Standard Time.
+        apply_time_zone = getattr(time, "tzset", lambda: None)
+        apply_time_zone()
 
         def restore():
             evaluator.close()
@@ -207,7 +209,7 @@ class Clock:
                 os.environ.pop("TZ", None)
             else:
                 os.environ["TZ"] = old_tz
-            time.tzset()
+            apply_time_zone()
 
         request.addfinalizer(restore)
 

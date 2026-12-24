@@ -216,7 +216,7 @@ assert.equal(check('jobType=1902', [intern, intern]), false);
 assert.equal(check('jobType=1902', [{textContent:'全职',getAttribute:()=> 'jobType-1901'}]), false);
 console.log('internship DOM guard: ok');
 '''.replace("SCRIPT", json.dumps(JS_VERIFY_INTERNSHIP_FILTER))
-    result = subprocess.run([node, "-e", code], capture_output=True, text=True, check=False)
+    result = subprocess.run([node, "-e", code], capture_output=True, text=True, encoding="utf-8", check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip() == "internship DOM guard: ok"
 
@@ -831,7 +831,7 @@ assert.equal(job.education, "3个月");
 assert.deepEqual(job.tags, ["5天/周", "3个月", "本科"]);
 console.log("internship card tags DOM: ok");
 '''.replace("SCRIPT", json.dumps(JS_EXTRACT_LIST)).replace("CARD_HREF", json.dumps("/job_detail/card.html"))
-    result = subprocess.run([node, "-e", code], capture_output=True, text=True, check=False)
+    result = subprocess.run([node, "-e", code], capture_output=True, text=True, encoding="utf-8", check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip() == "internship card tags DOM: ok"
 

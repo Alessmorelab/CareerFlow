@@ -17,7 +17,7 @@ class PublicPrivacyTests(unittest.TestCase):
         result = subprocess.run(
             ["git", "-C", str(ROOT), "ls-files"],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=True,
         )
 

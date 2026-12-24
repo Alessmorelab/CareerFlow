@@ -862,7 +862,7 @@ console.log(eval(script));
             "nameText": name_text, "nameChildren": name_children, "cardText": card_text,
             "activeNode": active_node, "onlineTag": online_tag,
         }])
-        proc = subprocess.run([node, "-e", harness], input=payload, capture_output=True, text=True, timeout=30)
+        proc = subprocess.run([node, "-e", harness], input=payload, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return json.loads(proc.stdout)
 

@@ -53,7 +53,7 @@ def _node_executable():
     if not node:
         return None
     try:
-        result = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10, check=False)
+        result = subprocess.run([node, "--version"], capture_output=True, text=True, encoding="utf-8", timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     try:

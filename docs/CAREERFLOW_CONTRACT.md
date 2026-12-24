@@ -363,7 +363,7 @@
 2. **Python 单元测试与回归测试**：`pytest` 全量通过（无真实公网与外部 Chrome 依赖，支持离线/沙盒执行）。
 3. **前端静态类型检查与构建**：`npm ci && npm run build`（即 `tsc && vite build`）零错误通过并产出 `dist/index.html`。
 4. **前端单测**：`npm test`（`vitest run`）全量通过。
-5. **安装冒烟**：在 macOS、Windows 和 Linux 上运行安装脚本，再验证 `careerflow start`、`backup` 和 `stop`。
+5. **安装冒烟**：在 Windows 和 macOS 上运行安装脚本，再验证 `careerflow start`、`backup` 和 `stop`。
 6. **端到端**：`tests/e2e` 用真实的 Chrome 和本机的假招聘网站、假 AI 服务走完整流程；每个页面都要能打开且没有脚本错误。
 
 ### 6.2 专项测试覆盖要求

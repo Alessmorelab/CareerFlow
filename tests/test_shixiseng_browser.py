@@ -139,7 +139,7 @@ const document = {{title: 'Python 实习生实习招聘-示例公司-实习僧',
     querySelector: selector => selector === '.intern-detail-page .job-header' && header ? {{innerText: header}} : null}};
 console.log(JSON.stringify({READ_DETAIL}));
 """
-    result = subprocess.run([node, "-e", script], check=True, capture_output=True, text=True, timeout=5)
+    result = subprocess.run([node, "-e", script], check=True, capture_output=True, text=True, encoding="utf-8", timeout=5)
     return json.loads(result.stdout)
 
 
@@ -355,7 +355,7 @@ container.opacity = '1';
 const visible = readSession();
 console.log(JSON.stringify([preloaded, visible]));
 """
-    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, timeout=5)
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True, timeout=5)
     assert json.loads(result.stdout) == [{"loggedIn": True}, {"risk": "blocked"}]
 
 

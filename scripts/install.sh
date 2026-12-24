@@ -1,5 +1,5 @@
 #!/bin/bash
-# 安装或更新 CareerFlow（macOS 和 Linux）。可以重复运行。
+# 安装或更新 CareerFlow（macOS）。可以重复运行。
 #
 # 用法：./scripts/install.sh
 
@@ -29,7 +29,7 @@ if [ -z "$PYTHON" ]; then
 	found="$(python3 --version 2>/dev/null || true)"
 	fail "需要 Python 3.10 或更新版本（现在的是：${found:-没有找到}）。
 macOS 自带的 Python 太旧，请从 https://www.python.org/downloads/ 安装，或运行 brew install python@3.12。
-Ubuntu / Debian 请运行 sudo apt install python3 python3-venv。装好后重新运行这个脚本。"
+装好后重新运行这个脚本。"
 fi
 echo "Python：$("$PYTHON" --version 2>&1)"
 

@@ -191,9 +191,19 @@ def test_from_an_empty_folder_to_a_sent_greeting(world):
     assert app.checks()["boss_login"] == "error"
     boss.signed_in = True
     chrome = f"http://127.0.0.1:{app.get('/api/config')['browser']['chrome_ports'][0]}/json"
-    for page in httpx.get(f"{chrome}/list", trust_env=False).json():
-        if page["type"] == "page":
-            httpx.get(f"{chrome}/close/{page['id']}", trust_env=False)
+    # Chrome closes a page a moment after it says so, and may quit with its last page.
+    blank = httpx.put(f"{chrome}/new?about:blank", trust_env=False).json()["id"]
+
+    def only_the_blank_page_is_left():
+        others = [
+            page["id"] for page in httpx.get(f"{chrome}/list", trust_env=False).json()
+            if page["type"] == "page" and page["id"] != blank
+        ]
+        for page in others:
+            httpx.get(f"{chrome}/close/{page}", trust_env=False)
+        return not others
+
+    wait_for(only_the_blank_page_is_left, "the signed-out pages to close", 20)
     app.post("/api/browser/open")
     wait_for(lambda: app.checks().get("boss_tab") == "pass", "the signed-in page", 20)
     assert "error" not in app.checks().values()

@@ -4,6 +4,8 @@
 
 ## 1. 准备环境
 
+支持 Windows 10/11 和 macOS。其他系统没有维护，也没有测试。
+
 | 需要 | 版本 | 从哪里装 |
 |---|---|---|
 | Python | 3.10 或更新 | <https://www.python.org/downloads/>；Windows 安装时勾选 **Add python.exe to PATH** |
@@ -18,7 +20,7 @@ macOS 自带的 Python 太旧，需要另外安装；也可以用 Homebrew：`br
 
 ## 2. 安装
 
-macOS / Linux：
+macOS：
 
 ```bash
 git clone https://github.com/Alessmorelab/CareerFlow.git
@@ -63,7 +65,6 @@ python3 -m venv .venv
 |---|---|---|
 | macOS | `.venv/bin/careerflow start` | 双击 `scripts/macos/install_launcher.command` 创建，见 [macOS 启动器](macos-launcher.md) |
 | Windows | `.\.venv\Scripts\careerflow.exe start` | 安装时已创建，见 [Windows 启动器](windows-launcher.md) |
-| Linux | `.venv/bin/careerflow start` | — |
 
 `start` 在后台启动工作台，再打开一个**专用的 Chrome 窗口**，里面是招聘平台和工作台 <http://127.0.0.1:8686>。终端可以关掉。
 

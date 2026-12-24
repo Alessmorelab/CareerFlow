@@ -44,9 +44,9 @@
 
 ## 快速开始
 
-**需要准备**：Python 3.10+、Node.js 22+、Google Chrome，以及一个 AI 服务的 API Key（Anthropic、DeepSeek、豆包，或其他 OpenAI 兼容接口）。
+**需要准备**：Windows 10/11 或 macOS、Python 3.10+、Node.js 22+、Google Chrome，以及一个 AI 服务的 API Key（Anthropic、DeepSeek、豆包，或其他 OpenAI 兼容接口）。
 
-**macOS / Linux**
+**macOS**
 
 ```bash
 git clone https://github.com/Alessmorelab/CareerFlow.git
@@ -226,9 +226,9 @@ stateDiagram-v2
 
 怎么搭环境、跑测试和提交改动，见[参与开发](CONTRIBUTING.md)。每次提交都会在 [CI](.github/workflows/ci.yml) 里检查：
 
-- Python 3.10 到 3.13 的全部测试，以及最新依赖版本下的测试；
-- 在真实的 Chrome 里，对着本机的假招聘网站和假 AI 服务走完“采集、评分、确认、发送、回复、导出简历”；
-- 在 macOS、Windows 和 Linux 上照安装说明装一遍，再启动和停止。
+- 在 Windows 上运行 Python 3.10 到 3.13 的全部测试，以及最新依赖版本下的测试；macOS 上再运行一遍；
+- 在两个系统的真实 Chrome 里，对着本机的假招聘网站和假 AI 服务走完“采集、评分、确认、发送、回复、导出简历”；
+- 在 Windows 和 macOS 上照安装说明装一遍，再启动和停止。
 
 改前端时，在 `src/careerflow/web/frontend` 下运行 `npm run dev` 可以热更新，请求会转发到本地后端 `127.0.0.1:8686`。
 

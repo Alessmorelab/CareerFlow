@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   frontend:
+    # 只负责检查和构建界面，产物与系统无关；支持的系统是 Windows 和 macOS。
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -48,7 +49,7 @@ jobs:
 
   python:
     needs: frontend
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +72,8 @@ jobs:
         with:
           name: frontend
           path: src/careerflow/web/frontend/dist
+      - name: Use the time zone of the users
+        run: tzutil /s "China Standard Time"
       - name: Install
         run: python -m pip install ${{ matrix.dependencies == 'tested' && '-c constraints.txt' || '--upgrade' }} -e . pytest==9.2.0 ruff==0.15.20
       - run: ruff check src tests
@@ -80,11 +83,7 @@ jobs:
   end-to-end:
     # 真实的 Chrome，加上本机的假招聘网站和假 AI 服务；不访问任何外部网站。
     needs: frontend
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -97,24 +96,18 @@ jobs:
         with:
           name: frontend
           path: src/careerflow/web/frontend/dist
-      - name: Chinese fonts
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -yq fonts-noto-cjk
       - run: python -m pip install -c constraints.txt -e . pytest==9.2.0
       - run: pytest tests/e2e
         env:
           CAREERFLOW_E2E: "1"
 
-  install:
+  install-windows:
     # 照着 README 装一遍、启动、再停止，路径里带空格和中文。
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     defaults:
       run:
         working-directory: 求职 工具
+        shell: powershell
     env:
       PYTHONUTF8: "1"
     steps:
@@ -127,17 +120,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install (macOS and Linux)
-        if: runner.os != 'Windows'
-        run: |
-          ./scripts/install.sh
-          .venv/bin/careerflow start --no-open --port 8765
-          curl -fsS http://127.0.0.1:8765/api/setup
-          .venv/bin/careerflow backup
-          .venv/bin/careerflow stop --port 8765
-      - name: Install (Windows PowerShell)
-        if: runner.os == 'Windows'
-        shell: powershell
+      - name: Install
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -148,6 +131,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\.venv\Scripts\careerflow.exe stop --port 8765
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  macos:
+    # GitHub 的 macOS 机器很少，常常排不上队，所以只占用一台，把安装和全部测试放在一起。
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: 求职 工具
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: 求职 工具
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          ./scripts/install.sh
+          .venv/bin/careerflow start --no-open --port 8765
+          curl -fsS http://127.0.0.1:8765/api/setup
+          .venv/bin/careerflow backup
+          .venv/bin/careerflow stop --port 8765
+      - run: .venv/bin/python -m pip install pytest==9.2.0
+      - run: .venv/bin/python -m pytest
+      - run: .venv/bin/python -m pytest tests/e2e
+        env:
+          CAREERFLOW_E2E: "1"
 
   security-advisories:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
