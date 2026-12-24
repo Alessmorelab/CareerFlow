@@ -46,13 +46,15 @@ export function GreetingReviewCard({
   const optimized = job.greeting_optimized || ''
   const hasPreview = Boolean(optimized && optimized !== original)
   const needsSelection = job.greeting_selection === 'pending'
-  const issues = Array.isArray(job.greeting_style_issues) ? job.greeting_style_issues : []
+  // 建议是针对 AI 初稿写的；用户选定或改过之后就不再适用。
+  const issues =
+    Array.isArray(job.greeting_style_issues) && !job.greeting_reviewed_at ? job.greeting_style_issues : []
   const selectionLabel = needsSelection
     ? '待选择版本'
     : job.greeting_selection === 'auto_optimized'
       ? '已自动采用，可调整'
       : job.greeting_reviewed_at
-        ? '已人工确认'
+        ? '已确认，待发送'
         : '待发送'
 
   const saveSelection = async (selection: 'original' | 'optimized' | 'edited', greeting = '') => {
@@ -121,6 +123,7 @@ export function GreetingReviewCard({
         <div id={`greeting-review-${job.id}`} className="mt-3 space-y-3">
           {issues.length > 0 && (
             <div className="flex flex-wrap gap-2 text-xs text-muted" aria-label="招呼语优化原因">
+              <span className="py-0.5">修改建议</span>
               {issues.map(issue => (
                 <span key={issue} className="rounded-full bg-surface-muted px-2.5 py-0.5">
                   {issue}
@@ -171,7 +174,7 @@ export function GreetingReviewCard({
             </div>
           ) : (
             <div className="rounded-xl bg-surface p-4">
-              <div className="text-xs text-muted">当前版本</div>
+              <div className="text-xs text-muted">将发送</div>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground">
                 {job.greeting || '招呼语已生成，等待发送。'}
               </p>

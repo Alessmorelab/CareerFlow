@@ -28,6 +28,7 @@ import { JobDetailDrawer } from '@/components/jobs/JobDetailDrawer'
 import { TaskPipelineCard } from '@/components/workbench/TaskPipelineCard'
 import { GreetingReviewCard } from '@/components/workbench/GreetingReviewCard'
 import { HeldBackJobs } from '@/components/workbench/HeldBackJobs'
+import { SendBlockNotice } from '@/components/workbench/SendBlockNotice'
 import { PreflightPanel } from '@/components/workbench/PreflightPanel'
 import { SetupChecklist } from '@/components/workbench/SetupChecklist'
 import { ApplicationNews } from '@/components/applications/ApplicationNews'
@@ -36,8 +37,10 @@ import { useWorkbenchStream } from '@/hooks/useWorkbenchStream'
 import { CONFIG_SAVED_EVENT } from '@/hooks/useBlockedCompanies'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
-import { describeDelivery } from '@/lib/delivery'
+import { describeDelivery, describeDeliveryOutcome } from '@/lib/delivery'
 import { describeGreetTaskOutcome } from '@/lib/greetTask'
+import { explainSendBlock, sendBlockFromError } from '@/lib/sendBlock'
+import { resolveTaskStage } from '@/lib/taskStage'
 import {
   EMPTY_JOB_FILTERS,
   filterJobs,
@@ -242,6 +245,7 @@ export default function WorkbenchPage() {
   const [preflightRunning, setPreflightRunning] = useState(false)
   const [generatingGreetings, setGeneratingGreetings] = useState(false)
   const startedGreetTaskIdRef = useRef<string | null>(null)
+  const startedDeliveryIdRef = useRef<string | null>(null)
 
   const onGreetingBusyChange = useCallback((id: string, busy: boolean) => {
     setBusyGreetingIds(previous => {
@@ -294,12 +298,20 @@ export default function WorkbenchPage() {
   const delivering = activeTask?.stage === 'greeting' || activeTask?.stage === 'delivering'
   const wasDeliveringRef = useRef(false)
   useEffect(() => {
+    // 用户在这里点了发送：无论发没发出去，这一批结束时都要说清结果。
+    const startedId = startedDeliveryIdRef.current
+    const task = activeTask?.id === startedId ? activeTask : lastTask?.id === startedId ? lastTask : null
+    if (task && ((wasDeliveringRef.current && !delivering) || TERMINAL_TASK_STATUSES.has(task.status))) {
+      startedDeliveryIdRef.current = null
+      const outcome = describeDeliveryOutcome(task)
+      toast[outcome.kind](outcome.title, outcome.detail)
+    }
     if (wasDeliveringRef.current && !delivering) {
       setConfirmedDeliveryIds(new Set())
       void refresh()
     }
     wasDeliveringRef.current = delivering
-  }, [delivering, refresh])
+  }, [activeTask, lastTask, delivering, refresh])
 
   useEffect(() => {
     setSelected(previous => {
@@ -501,6 +513,13 @@ export default function WorkbenchPage() {
     }
   }
 
+  /** 点发送时再确认一次：页面上的提示可能是半分钟前的。 */
+  const currentSendBlock = async () => {
+    if (!workbench.send_block) return null
+    await refresh()
+    return queryClient.getQueryData<WorkbenchData>(queryKeys.workbench)?.send_block ?? null
+  }
+
   const confirmDeliver = async (ids: string[]) => {
     const deliverableIds = ids.filter(id => {
       const job = todayJobsById.get(id)
@@ -510,18 +529,31 @@ export default function WorkbenchPage() {
       toast.warning('所选岗位均为只读平台', '请在原平台手动投递后点击“标记已投”。')
       return
     }
+    // 全流程在等这次确认才能往下走，所以仍然受理：招呼语先写好，到时间再发。
+    const confirmsFullRun =
+      activeTask?.mode === 'full' &&
+      activeTask.status === 'running' &&
+      ['preflight', 'collecting', 'scoring'].includes(resolveTaskStage(activeTask))
+    const block = await currentSendBlock()
+    if (block && !confirmsFullRun) {
+      await explainSendBlock(block, navigate)
+      return
+    }
     const confirmed = await confirmAction({
-      title: `确认投递 ${deliverableIds.length} 个岗位`,
-      description: describeDelivery(deliverableIds.map(id => todayJobsById.get(id)), deliverableIds.length),
-      confirmText: '确认投递',
+      title: block ? `先准备 ${deliverableIds.length} 个岗位` : `确认投递 ${deliverableIds.length} 个岗位`,
+      description: block
+        ? `${block.message}\n\n这次只生成招呼语，不会发送；全流程会继续运行。`
+        : describeDelivery(deliverableIds.map(id => todayJobsById.get(id)), deliverableIds.length),
+      confirmText: block ? '先准备' : '确认投递',
     })
     if (!confirmed) return
     try {
-      const data = await apiClient.post<{ already_queued_count?: number; queued_count?: number }>(
+      const data = await apiClient.post<{ id?: string; already_queued_count?: number; queued_count?: number }>(
         '/api/workbench/deliver',
         { job_ids: deliverableIds },
         { silent: true, errorMessage: '投递失败' },
       )
+      startedDeliveryIdRef.current = data?.id ?? null
       if (!deliverableIds.some(id => workbench.send_errors.some(job => job.id === id))) {
         setConfirmedDeliveryIds(prev => new Set([...prev, ...deliverableIds]))
       }
@@ -532,10 +564,15 @@ export default function WorkbenchPage() {
           ? `所选 ${deliverableIds.length} 个岗位已在发送队列中`
           : data?.queued_count
             ? `已追加 ${data.queued_count} 个岗位到发送队列`
-            : `已确认投递 ${deliverableIds.length} 个岗位`,
+            : block
+              ? `正在为 ${deliverableIds.length} 个岗位准备招呼语`
+              : `开始投递 ${deliverableIds.length} 个岗位`,
+        block ? block.message : '岗位会逐个投递，结束后会告诉你结果。',
       )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '投递失败')
+      const refused = sendBlockFromError(err)
+      if (refused) await explainSendBlock(refused, navigate)
+      else toast.error(err instanceof Error ? err.message : '投递失败')
     }
   }
 
@@ -639,31 +676,49 @@ export default function WorkbenchPage() {
     }
     const sendJobs = [...pendingGreetingJobs, ...workbench.send_errors].filter(job => ids.includes(job.id))
     const onlyGreetings = sendJobs.every(job => platformUsesGreetings(job.source_platform))
+    const block = await currentSendBlock()
+    if (block) {
+      await explainSendBlock(block, navigate)
+      return
+    }
+    const names = sendJobs.map(job => `${job.company}｜${job.title}`)
     const confirmed = await confirmAction({
-      title: onlyGreetings ? `确认发送 ${ids.length} 条招呼语` : `重新投递 ${ids.length} 个岗位`,
-      description: onlyGreetings
-        ? `确认向所选 ${ids.length} 个岗位发送招呼语吗？发送将立即开始，并受每日额度与发送时间窗口限制。`
-        : describeDelivery(sendJobs, ids.length),
+      title: !onlyGreetings
+        ? `重新投递 ${ids.length} 个岗位`
+        : names.length === 1
+          ? `发送给 ${names[0]}`
+          : `发送 ${ids.length} 条招呼语`,
+      description: !onlyGreetings
+        ? describeDelivery(sendJobs, ids.length)
+        : names.length === 1
+          ? `将在 BOSS 直聘发送以下内容，发出后不能撤回：\n\n${sendJobs[0].greeting}`
+          : `将在 BOSS 直聘逐个发送，发出后不能撤回：\n\n${names.join('\n')}`,
       confirmText: onlyGreetings ? '立即发送' : '重新投递',
     })
     if (!confirmed) return
     setSendingGreetingIds(prev => new Set([...prev, ...ids]))
     try {
-      const data = await apiClient.post<{ already_queued_count?: number; queued_count?: number }>(
+      const data = await apiClient.post<{ id?: string; already_queued_count?: number; queued_count?: number }>(
         '/api/workbench/deliver',
         { job_ids: ids, direct_send: true },
         { silent: true, errorMessage: '发送失败' },
       )
+      startedDeliveryIdRef.current = data?.id ?? null
       await refresh()
       toast.success(
         data?.already_queued_count === ids.length
           ? `所选 ${ids.length} 个岗位已在发送队列中`
           : data?.queued_count
             ? `已追加 ${data.queued_count} 个岗位到发送队列`
-            : `已直接进入发送流程（${ids.length} 个）`,
+            : onlyGreetings
+              ? `开始发送 ${ids.length} 条招呼语`
+              : `开始投递 ${ids.length} 个岗位`,
+        '会逐个进行，结束后会告诉你结果。',
       )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '发送失败')
+      const refused = sendBlockFromError(err)
+      if (refused) await explainSendBlock(refused, navigate)
+      else toast.error(err instanceof Error ? err.message : '发送失败')
     } finally {
       setSendingGreetingIds(prev => new Set([...prev].filter(id => !ids.includes(id))))
     }
@@ -922,21 +977,6 @@ export default function WorkbenchPage() {
 
       <ApplicationNews />
 
-      {/* Send Quota Exhausted */}
-      {workbench.send_quota?.exhausted && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-warning-soft px-5 py-4 text-warning-strong">
-          <div>
-            <h3 className="text-[15px] font-semibold">今天的 BOSS 发送额度用完了</h3>
-            <p className="mt-0.5 text-xs leading-5">
-              今日已发送 {workbench.send_quota.sent}/{workbench.send_quota.daily_limit} 条，剩余岗位已保留在“待发送招呼语”，明日额度恢复后可继续。
-            </p>
-          </div>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/settings?tab=scoring_risk')}>
-            调整发送额度
-          </Button>
-        </section>
-      )}
-
       {/* KPIs + Conversion Funnel */}
       {!showGettingStarted && <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1094,6 +1134,10 @@ export default function WorkbenchPage() {
         </details>
       </section>
 
+      {workbench.send_errors.length + pendingGreetingJobs.length + todayJobs.length > 0 && (
+        <SendBlockNotice block={workbench.send_block} quota={workbench.send_quota} />
+      )}
+
       {/* Send Errors Retry Queue */}
       {workbench.send_errors.length > 0 && (
         <section>
@@ -1188,10 +1232,14 @@ export default function WorkbenchPage() {
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="flex items-baseline gap-2 text-[19px] font-semibold leading-7 tracking-tight text-foreground">
-                招呼语待审
+                待发送招呼语
                 <span className="text-sm font-normal tabular-nums text-muted">{pendingGreetingJobs.length}</span>
               </h2>
-              <p className="mt-0.5 text-sm text-muted">每条可在原版和润色版之间选，也可以直接改。选定后才会发送。</p>
+              <p className="mt-0.5 text-sm text-muted">
+                {pendingGreetingReviewCount > 0
+                  ? '有润色版的先选一个版本，也可以自己改。点发送后才会发给 HR。'
+                  : '发送前可以再改。点发送后才会发给 HR。'}
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {pendingGreetingReviewCount > 0 && (
@@ -1210,7 +1258,9 @@ export default function WorkbenchPage() {
                 }
                 onClick={() => void sendReadyGreetings(reviewedGreetingJobs.map(job => job.id))}
               >
-                发送已确认 {reviewedGreetingJobs.length} 条
+                {pendingGreetingReviewCount > 0
+                  ? `发送选好的 ${reviewedGreetingJobs.length} 条`
+                  : `发送全部 ${reviewedGreetingJobs.length} 条`}
               </Button>
               <Button
                 variant="secondary"

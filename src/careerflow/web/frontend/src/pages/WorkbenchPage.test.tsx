@@ -240,7 +240,7 @@ describe('WorkbenchPage', () => {
     // Retry of a failed delivery names the resume, not a greeting
     expect(screen.queryByText(/招呼语已生成/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '重新投递' }))
-    expect(screen.getByRole('alertdialog').textContent).toContain('重新投递 1 个岗位')
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('重新投递 1 个岗位')
     expect(screen.getByRole('alertdialog').textContent).toContain('存在实习僧上的简历')
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '重新投递' }))
     await waitFor(() => expect(deliverBodies()).toHaveLength(1))
@@ -258,6 +258,108 @@ describe('WorkbenchPage', () => {
         ),
       ).toBe(true)
     })
+  })
+
+  const greetingJob = {
+    id: 'job-7',
+    source_platform: 'boss',
+    company: '星辰演示科技',
+    title: 'Agent 实习生',
+    salary: '200-300元/天',
+    city: '北京',
+    score: 86,
+    status: 'approved',
+    greeting: 'HR您好，这是我改过的招呼语。',
+    greeting_original: '您好，这是初稿。',
+    greeting_optimized: null,
+    greeting_selection: 'edited',
+    greeting_reviewed_at: '2026-12-24 13:09:32',
+    greeting_style_issues: ['建议精简到40-90字'],
+    url: 'https://www.zhipin.com/job_detail/7.html',
+    created_at: '2026-12-24T08:00:00Z',
+  }
+  const nightBlock = {
+    reason: 'outside_window',
+    message: '现在是 21:31，不在你设置的发送时间（09:00-17:00）内。明天 09:00 起可以发送。',
+    opens_at: '2026-12-25T09:00+08:00',
+    setting: '修改发送时间',
+  }
+
+  function stubGreetingWorkbench(state: Record<string, unknown>, deliver: () => Response) {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/workbench') {
+        return jsonResponse({
+          funnel: {}, funnel_today: {}, pending_confirmation: [], pending_greetings: [greetingJob], send_errors: [],
+          needs_resume: [], send_quota: { daily_limit: 30, sent: 0, remaining: 30, exhausted: false },
+          send_block: null, active_task: null, task: null, last_task: null, ...state,
+        })
+      }
+      if (url === '/api/workbench/deliver' && init?.method === 'POST') return deliver()
+      if (url.startsWith('/api/activity') || url.startsWith('/api/top-companies') || url.startsWith('/api/collection/sessions')) {
+        return jsonResponse([])
+      }
+      if (url.startsWith('/api/history')) return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 })
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return () => fetchMock.mock.calls.filter(([url]) => String(url) === '/api/workbench/deliver')
+  }
+
+  it('says why a greeting cannot be sent at night instead of pretending to send it', async () => {
+    const deliveries = stubGreetingWorkbench({ send_block: nightBlock }, () => jsonResponse({}))
+    renderWorkbench()
+
+    // Visible before anything is pressed, above the send buttons
+    expect((await screen.findByText('现在还不能发送')).closest('section')?.textContent).toContain('明天 09:00 起可以发送')
+    fireEvent.click(screen.getByRole('button', { name: '发送全部 1 条' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toContain('现在是 21:31')
+    expect(dialog.textContent).toContain('没有发出任何内容')
+    expect(within(dialog).getByRole('button', { name: '修改发送时间' })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
+    expect(deliveries()).toHaveLength(0)
+    expect(screen.queryByText(/开始发送/)).toBeNull()
+
+    // An edited greeting is final: no advice about the first draft, no talk of versions
+    fireEvent.click(screen.getByRole('button', { name: /展开招呼语/ }))
+    expect(screen.getByText('HR您好，这是我改过的招呼语。')).toBeTruthy()
+    expect(screen.queryByText('建议精简到40-90字')).toBeNull()
+    expect(screen.getByText('已确认，待发送')).toBeTruthy()
+    expect(screen.queryByText(/润色版/)).toBeNull()
+  })
+
+  it('explains a refusal from the server when the page was out of date', async () => {
+    const deliveries = stubGreetingWorkbench({}, () =>
+      jsonResponse({ error: nightBlock.message, code: 'sending_blocked', send_block: nightBlock }, 409),
+    )
+    renderWorkbench()
+    fireEvent.click(await screen.findByRole('button', { name: '发送全部 1 条' }))
+
+    // What goes out, and to whom, is shown before it is sent
+    const confirm = await screen.findByRole('alertdialog')
+    expect(confirm.textContent).toContain('发送给 星辰演示科技｜Agent 实习生')
+    expect(confirm.textContent).toContain('HR您好，这是我改过的招呼语。')
+    fireEvent.click(within(confirm).getByRole('button', { name: '立即发送' }))
+    expect(await screen.findByText('现在还不能发送')).toBeTruthy()
+    expect(deliveries()).toHaveLength(1)
+    expect(screen.queryByText(/开始发送/)).toBeNull()
+  })
+
+  it('reports how a delivery ended', async () => {
+    const state: Record<string, unknown> = {}
+    stubGreetingWorkbench(state, () => {
+      state.last_task = {
+        id: 'task-7', mode: 'deliver', label: '确认投递', status: 'failed', stage: 'idle', logs: [], stop_requested: false,
+        stop_reason: 'login_required', metrics: { send_success: 0, send_failed: 0, send_deferred: 1 },
+      }
+      return jsonResponse({ id: 'task-7', status: 'running' })
+    })
+    renderWorkbench()
+    fireEvent.click(await screen.findByRole('button', { name: '发送全部 1 条' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '立即发送' }))
+    expect(await screen.findByText('这次没有投出去')).toBeTruthy()
+    expect(screen.getAllByText(/招聘平台没有登录/).length).toBeGreaterThan(0)
   })
 
   it('dynamically uses mode=collect with a gentle notice when only readonly platforms are enabled', async () => {

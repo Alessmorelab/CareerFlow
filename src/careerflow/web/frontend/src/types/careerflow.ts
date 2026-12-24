@@ -199,6 +199,14 @@ export interface HeldBackJob extends Job {
   hard_gaps: string[]
 }
 
+/** 现在不能发送的原因；`setting` 是能解除它的设置按钮文字，没有则只能等。 */
+export interface SendBlock {
+  reason: string
+  message: string
+  opens_at: string | null
+  setting: string | null
+}
+
 export interface WorkbenchData {
   funnel: FunnelData
   funnel_today: FunnelData
@@ -213,6 +221,7 @@ export interface WorkbenchData {
     remaining: number
     exhausted: boolean
   }
+  send_block?: SendBlock | null
   task: WorkbenchTask | null
   active_task?: WorkbenchTask | null
   last_task: WorkbenchTask | null

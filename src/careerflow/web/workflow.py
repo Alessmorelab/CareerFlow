@@ -562,7 +562,7 @@ class WorkflowService:
                 self._log(
                     task,
                     f"检测到 {len(deferred_job_ids)} 个「待发送招呼语」积压：未经人工确认不会自动发送，"
-                    "请在「待发送招呼语」区逐项确认后使用「直接发送」。",
+                    "请到工作台的「待发送招呼语」逐条确认后发送。",
                 )
             self._log(task, "没有待确认岗位，流程结束")
             return
@@ -586,7 +586,7 @@ class WorkflowService:
             self._log(
                 task,
                 f"检测到 {len(deferred_job_ids)} 个「待发送招呼语」积压不在本次确认范围，未发送；"
-                "请在「待发送招呼语」区使用「直接发送」处理。",
+                "请到工作台的「待发送招呼语」里发送。",
             )
 
         job_ids = [str(job_id) for job_id in task.context.get("confirmed_job_ids", []) if str(job_id)]

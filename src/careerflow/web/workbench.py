@@ -25,6 +25,7 @@ from careerflow.db import (
     REJECT_ALLOWED_STATUSES,
     count_sent_today,
     get_funnel_stats,
+    get_active_platform_safety_lock,
     get_jobs_held_back,
     get_jobs_needing_resume,
     get_jobs_pending_confirmation,
@@ -34,6 +35,7 @@ from careerflow.db import (
     reject_jobs,
 )
 from careerflow.job_ids import InvalidJobIDs, normalize_job_ids
+from careerflow.send_gate import sending_block
 from careerflow.scoring_run_store import (
     create_scoring_run,
     get_scoring_run,
@@ -94,6 +96,7 @@ class WorkbenchRoutes:
                         "remaining": max(daily_limit - today_sent, 0),
                         "exhausted": today_sent >= daily_limit,
                     },
+                    "send_block": sending_block(config, get_active_platform_safety_lock(db)),
                     "task": status["active"],
                     "active_task": status["active"],
                     "tasks": status.get("tasks", []),
@@ -568,9 +571,19 @@ class WorkbenchRoutes:
             def approve(ids=job_ids):
                 self._approve_delivery(ids, direct_send=direct_send)
 
+            block = self._sending_block(config, job_ids)
             with self.job_mutation_lock:
                 active = self.task_runner.status().get("active")
                 runtime = self.task_runner.active_runtime_task(active["id"]) if active else None
+                confirms_full_run = (
+                    not direct_send and runtime and runtime.status == "running" and runtime.mode == "full"
+                    and not runtime.context.get("confirmation_complete")
+                )
+                if block and not confirms_full_run:
+                    # Accepting the jobs would change nothing and look like success.
+                    return self._json_response(
+                        {"error": block["message"], "code": "sending_blocked", "send_block": block}, 409
+                    )
                 if runtime and runtime.status == "running":
                     if runtime.context.get("delivering"):
                         payload, _ = self._queue_active_delivery(
@@ -589,14 +602,15 @@ class WorkbenchRoutes:
                                 approve=approve,
                             )
                         )
-                    if not direct_send and runtime.mode == "full" and not runtime.context.get("confirmation_complete"):
+                    if confirms_full_run:
                         approve()
                         runtime.context["confirmed_job_ids"] = job_ids
                         runtime.context["delivery_requested"] = True
                         event = runtime.context.get("confirmation_event")
                         if isinstance(event, Event):
                             event.set()
-                        return self._json_response(runtime.snapshot())
+                        # The run goes on: greetings are written now and wait for the next sending time.
+                        return self._json_response({**runtime.snapshot(), "send_block": block})
                 if active:
                     raise TaskAlreadyRunningError(
                         f"当前已有后台任务「{active.get('label', '未知任务')}」正在运行或停止中，请等待其完全结束"
@@ -610,6 +624,24 @@ class WorkbenchRoutes:
             return self._json_response({"error": str(exc)}, 409)
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, 400)
+
+    def _sending_block(self, config, job_ids):
+        """Why none of these jobs can go out now: the hours, a rest day, a cooldown or the daily limit."""
+        with closing(self._get_web_db()) as db:
+            if block := sending_block(config, get_active_platform_safety_lock(db)):
+                return block
+            marks = ",".join("?" for _ in job_ids)
+            platforms = {
+                str(row[0] or "boss")
+                for row in db.execute(f"SELECT DISTINCT source_platform FROM jobs WHERE id IN ({marks})", job_ids)
+            }
+            limit = int(config.get("throttle", {}).get("daily_limit", 30))
+            if not platforms or any(count_sent_today(db, platform) < limit for platform in platforms):
+                return None
+        return {
+            "reason": "daily_limit", "opens_at": None, "setting": "修改每日上限",
+            "message": f"今天已经达到每日发送上限（{limit} 条），明天可以继续。",
+        }
 
     def _approve_delivery(self, job_ids, *, direct_send):
         def conflict(payload, status):

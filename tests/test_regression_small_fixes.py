@@ -577,7 +577,7 @@ class DashboardPageTests(unittest.TestCase):
     def test_dashboard_sends_ready_greetings_without_second_confirmation(self):
         self.assertIn("sendReadyGreetings", self.source)
         self.assertIn("direct_send: true", self.source)
-        self.assertIn("已直接进入发送流程", self.source)
+        self.assertIn("开始发送 ${ids.length} 条招呼语", self.source)
         self.assertNotIn("confirmDeliver(pendingGreetingJobs.map", self.source)
         self.assertNotIn("confirmDeliver([job.id])}>发送招呼语", self.source)
         self.assertIn("已在发送队列中", self.source)
@@ -591,7 +591,7 @@ class DashboardPageTests(unittest.TestCase):
         )
         start = self.source.index("{pendingGreetingJobs.length > 0 &&")
         pending_section = self.source[start:self.source.index("</section>", start)]
-        self.assertIn("招呼语待审", pending_section)
+        self.assertIn("待发送招呼语", pending_section)
         self.assertIn("rejectSelectedJobs(pendingGreetingJobs.map(job => job.id))", pending_section)
         self.assertIn("onReject={() => void rejectSelectedJobs([job.id])}", pending_section)
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, RefreshCw, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import { useBlockedCompanies, CONFIG_SAVED_EVENT } from '@/hooks/useBlockedCompa
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
 import { describeDelivery } from '@/lib/delivery'
+import { explainSendBlock, sendBlockFromError } from '@/lib/sendBlock'
 import {
   getPlatformLabel,
   isReadonlyPlatform,
@@ -29,7 +30,7 @@ import {
   type JobFilters,
 } from '@/lib/jobFilters'
 import { confirmAction, toast, useAppStore } from '@/store/useAppStore'
-import type { Job, WorkbenchData } from '@/types/careerflow'
+import type { Job, SendBlock, WorkbenchData } from '@/types/careerflow'
 
 const PAGE_SIZE = 15
 const RECYCLE_PAGE_SIZE = 50
@@ -48,6 +49,7 @@ const VALID_SORT_KEYS = new Set<JobSortKey>([
 ])
 
 export default function JobsPage() {
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -325,7 +327,11 @@ export default function JobsPage() {
     })
     if (!confirmed) return
     try {
-      const result = await apiClient.post<{ already_queued_count?: number; queued_count?: number }>(
+      const result = await apiClient.post<{
+        already_queued_count?: number
+        queued_count?: number
+        send_block?: SendBlock | null
+      }>(
         '/api/workbench/deliver',
         { job_ids: deliverableSelectedIds },
         { silent: true, errorMessage: '投递失败' },
@@ -338,10 +344,15 @@ export default function JobsPage() {
           ? `所选 ${count} 个岗位已在发送队列中`
           : result?.queued_count
             ? `已追加 ${result.queued_count} 个岗位到发送队列`
-            : `已确认投递 ${count} 个岗位`,
+            : result?.send_block
+              ? `正在为 ${count} 个岗位准备招呼语`
+              : `开始投递 ${count} 个岗位`,
+        result?.send_block ? result.send_block.message : '进度和结果在工作台查看。',
       )
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '投递失败')
+      const refused = sendBlockFromError(cause)
+      if (refused) await explainSendBlock(refused, navigate)
+      else toast.error(cause instanceof Error ? cause.message : '投递失败')
     }
   }
 

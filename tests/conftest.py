@@ -77,6 +77,18 @@ def pytest_collection_modifyitems(items):
 
 
 @pytest.fixture(autouse=True)
+def any_hour_is_a_sending_hour(request, monkeypatch):
+    """The suite runs at any time of day. Tests of the sending hours ask for ``real_sending_rules``."""
+    if "real_sending_rules" not in request.fixturenames:
+        monkeypatch.setattr("careerflow.web.workbench.sending_block", lambda _config, _lock=None: None)
+
+
+@pytest.fixture
+def real_sending_rules():
+    """Keep the hours, rest days and cooldowns that hold back messages."""
+
+
+@pytest.fixture(autouse=True)
 def legacy_wsgi_credentials(request, monkeypatch):
     # The pre-contract WSGI fixtures build request dictionaries themselves.
     legacy_modules = {
