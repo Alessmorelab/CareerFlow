@@ -168,3 +168,83 @@ it('submits multiple specific cities selected in CollectJobsDialog without natio
     },
   })
 })
+
+it('shows search fields only for checked platforms, in queue order', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const data = url === '/api/config'
+      ? {
+          platforms: {
+            boss: { enabled: true, search: { keywords: ['AI'], cities: ['武汉'] } },
+            zhilian: { enabled: false, search: { keywords: ['数据'], cities: ['武汉'] } },
+            shixiseng: { enabled: true, search: { keywords: ['实习'], cities: ['武汉'] } },
+          },
+          // 智联仍在旧队列里但没有启用，不能占位置。
+          collection: { default_order: ['shixiseng', 'zhilian'] },
+        }
+      : url.startsWith('/api/collection/runs') ? [] : { ok: true, cities: [{ name: '武汉', code: '101200100' }] }
+    return new Response(JSON.stringify(data), { status: 200 })
+  }))
+  const start = vi.fn(async (_options: Record<string, unknown>) => ({ ok: true }))
+  render(<CollectJobsDialog open activeTask={null} onClose={vi.fn()} onStart={start} />)
+  await screen.findByDisplayValue('AI')
+
+  const fieldGroups = () => screen.getAllByRole('region', { name: /采集条件$/ }).map(item => item.getAttribute('aria-label'))
+  expect(fieldGroups()).toEqual(['实习僧采集条件', 'BOSS 直聘采集条件'])
+  expect(screen.queryByDisplayValue('数据')).toBeNull()
+
+  // One step up is enough: no unchecked platform sits between the two.
+  fireEvent.click(screen.getAllByRole('button', { name: '上移' })[1])
+  expect(fieldGroups()).toEqual(['BOSS 直聘采集条件', '实习僧采集条件'])
+
+  fireEvent.click(screen.getByRole('checkbox', { name: /智联招聘/ }))
+  expect(fieldGroups()).toEqual(['BOSS 直聘采集条件', '实习僧采集条件', '智联招聘采集条件'])
+  expect(screen.getByDisplayValue('数据')).toBeTruthy()
+
+  for (const name of [/BOSS 直聘/, /实习僧/, /智联招聘/]) fireEvent.click(screen.getByRole('checkbox', { name }))
+  expect(screen.queryAllByRole('region', { name: /采集条件$/ })).toHaveLength(0)
+  expect(screen.getByText(/勾选平台后/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '重新采集' }))
+  expect(screen.getByText('至少勾选一个平台。')).toBeTruthy()
+  expect(start).not.toHaveBeenCalled()
+})
+
+function stubBossConfig(filters: Record<string, unknown>) {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const data = url === '/api/config'
+      ? { platforms: { boss: { enabled: true, search: { keywords: ['AI'], cities: ['武汉'], filters } } } }
+      : url.startsWith('/api/collection/runs') ? [] : { ok: true, cities: [] }
+    return new Response(JSON.stringify(data), { status: 200 })
+  }))
+}
+
+it('collects only the chosen job type and keeps the other BOSS filters', async () => {
+  stubBossConfig({ degree: ['本科', '硕士'] })
+  const start = vi.fn(async (_options: Record<string, unknown>) => ({ ok: true }))
+  render(<CollectJobsDialog open activeTask={null} onClose={vi.fn()} onStart={start} />)
+  await screen.findByDisplayValue('AI')
+  const types = within(screen.getByRole('group', { name: '求职类型' }))
+  expect(types.getAllByRole('button').map(button => button.textContent)).toEqual(['不限', '全职', '兼职', '实习'])
+  expect(types.getByRole('button', { name: '不限' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(types.getByRole('button', { name: '实习' }))
+  expect(types.getByRole('button', { name: '实习' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: '重新采集' }))
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+  expect(start.mock.calls[0][0]).toMatchObject({
+    platforms: { boss: { filters: { degree: ['本科', '硕士'], job_type: ['实习'] } } },
+  })
+})
+
+it('restores the last job type and can go back to 不限', async () => {
+  stubBossConfig({ degree: ['本科'], job_type: ['实习'] })
+  const start = vi.fn(async (_options: Record<string, any>) => ({ ok: true }))
+  render(<CollectJobsDialog open activeTask={null} onClose={vi.fn()} onStart={start} />)
+  await screen.findByDisplayValue('AI')
+  const types = within(screen.getByRole('group', { name: '求职类型' }))
+  expect(types.getByRole('button', { name: '实习' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(types.getByRole('button', { name: '不限' }))
+  fireEvent.click(screen.getByRole('button', { name: '重新采集' }))
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+  expect(start.mock.calls[0][0].platforms.boss.filters).toEqual({ degree: ['本科'] })
+})

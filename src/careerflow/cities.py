@@ -231,3 +231,37 @@ def refresh_city_cache(
 		raise CityRefreshError("城市列表刷新失败，继续使用本地城市列表") from exc
 	snapshot["source"] = "cache"
 	return snapshot
+
+
+NATIONWIDE_CITY = "全国"
+_NATIONWIDE_NAMES = {NATIONWIDE_CITY, "不限", "不限（全国）", "不限(全国)"}
+
+
+def accepted_cities(config: dict[str, Any], platform: str = "") -> list[str]:
+	"""Cities the user agreed to work in, taken from what they actually search.
+
+	Every place that starts a collection saves cities per platform, so these win over
+	``profile.target_cities``, which may still hold its default. The job's own platform
+	counts even when it is switched off now, because the job was collected with it.
+	"""
+
+	def names(source: Any) -> list[str]:
+		values = source.get("cities") if isinstance(source, dict) else None
+		return [str(item).strip() for item in values if str(item or "").strip()] if isinstance(values, list) else []
+
+	def mapping(value: Any) -> dict[str, Any]:
+		return value if isinstance(value, dict) else {}
+
+	cities: list[str] = []
+	run = mapping(mapping(config.get("_collection_options")).get("platforms"))
+	for options in run.values():
+		cities.extend(names(options))
+	for name, settings in mapping(config.get("platforms")).items():
+		settings = mapping(settings)
+		if name == platform or settings.get("enabled") is True:
+			cities.extend(names(settings.get("search")))
+	if not cities:
+		cities = names(config.get("search")) or names({"cities": mapping(config.get("profile")).get("target_cities")})
+	if any(city in _NATIONWIDE_NAMES for city in cities):
+		return [NATIONWIDE_CITY]
+	return list(dict.fromkeys(cities))

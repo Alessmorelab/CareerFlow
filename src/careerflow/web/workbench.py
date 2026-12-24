@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from bottle import HTTPResponse, request, response
 
+from careerflow.ai.scorer import sanitize_score_trace
 from careerflow.clock import Clock
 from careerflow.collection.capabilities import DIRECT_APPLY_PLATFORMS, PLATFORM_LABELS, platform_supports
 from careerflow.collection.orchestrator import normalize_collection_options
@@ -24,6 +25,7 @@ from careerflow.db import (
     REJECT_ALLOWED_STATUSES,
     count_sent_today,
     get_funnel_stats,
+    get_jobs_held_back,
     get_jobs_needing_resume,
     get_jobs_pending_confirmation,
     get_jobs_ready_to_send,
@@ -63,9 +65,13 @@ class WorkbenchRoutes:
                     "funnel_today": get_funnel_stats(db, today=True),
                     "pending_confirmation": [
                         self._serialize_job(job)
-                        for job in get_jobs_pending_confirmation(db)
-                        if int(job.get("score") or 0) >= threshold
-                        and platform_supports(str(job.get("source_platform") or "boss"), "deliver")
+                        for job in get_jobs_pending_confirmation(db, threshold)
+                        if platform_supports(str(job.get("source_platform") or "boss"), "deliver")
+                    ],
+                    "held_back": [
+                        self._serialize_held_back(job)
+                        for job in get_jobs_held_back(db, threshold)
+                        if platform_supports(str(job.get("source_platform") or "boss"), "deliver")
                     ],
                     "pending_greetings": [
                         self._serialize_job(job)
@@ -96,6 +102,16 @@ class WorkbenchRoutes:
             )
         finally:
             db.close()
+
+    def _serialize_held_back(self, job: dict) -> dict:
+        """Add why the score was lowered, so the user can judge without opening the job."""
+        trace = sanitize_score_trace(json.loads(job.pop("score_trace"))) or {}
+        return {
+            **self._serialize_job(job),
+            "raw_score": trace.get("raw_score", job["score"]),
+            "score_caps": trace.get("caps", []),
+            "hard_gaps": trace.get("hard_gaps", []),
+        }
 
     @route("/api/workbench/stream")
     def api_workbench_stream(self):
@@ -477,6 +493,12 @@ class WorkbenchRoutes:
                     if platform not in selected_platforms and isinstance(platform_configs.get(platform), dict):
                         platform_configs[platform]["enabled"] = False
                 base_config["platforms"] = platform_configs
+                legacy_search = base_config.get("search")
+                if "boss" in selected_platforms and isinstance(legacy_search, dict) and legacy_search.get("filters"):
+                    # Old search filters are a fallback for BOSS; a stale copy would undo a choice of 不限.
+                    base_config["search"] = {
+                        **legacy_search, "filters": collection_options["platforms"]["boss"]["filters"],
+                    }
 
                 def persist_collection_options():
                     self._write_config(base_config)

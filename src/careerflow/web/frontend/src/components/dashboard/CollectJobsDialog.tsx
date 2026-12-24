@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { segmentedItem, segmentedTrack } from '@/components/ui/segmented'
+import { cn } from '@/lib/utils'
 import type { WorkbenchTask } from '@/hooks/useDashboard'
 import {
   PLATFORM_LABELS,
@@ -28,7 +30,11 @@ interface PlatformDraft {
   cityCodes: string
   maxPages: string
   sort: string
+  /** BOSS search filters from the settings page; the dialog itself only changes 求职类型. */
+  filters?: Record<string, unknown>
 }
+
+const JOB_TYPES = ['全职', '兼职', '实习']
 
 interface PlatformCityOption {
   name: string
@@ -41,7 +47,7 @@ interface ResumableRun {
   can_resume: boolean
   options: {
     auto_score: boolean
-    platforms: { boss: { keywords: string[]; cities: string[]; max_pages: number } }
+    platforms: { boss: { keywords: string[]; cities: string[]; max_pages: number; filters?: { job_type?: string[] } } }
   }
 }
 
@@ -98,6 +104,7 @@ function draftFromConfig(config: Record<string, any> | null, platform: PlatformI
     city_codes: Object.keys(specific.city_codes || {}).length ? specific.city_codes : legacy.city_codes,
     max_pages: specific.max_pages || legacy.max_pages,
     sort: specific.sort || legacy.sort,
+    filters: Object.keys(specific.filters || {}).length ? specific.filters : legacy.filters,
   }
   const cities = Array.isArray(configured.cities) && configured.cities.length
     ? normalizeCityNames(configured.cities)
@@ -111,7 +118,13 @@ function draftFromConfig(config: Record<string, any> | null, platform: PlatformI
       : '',
     maxPages: String(configured.max_pages || (platform === 'boss' ? 3 : 1)),
     sort: configured.sort || (platform === 'boss' ? 'default' : 'default'),
+    ...(platform === 'boss' ? { filters: configured.filters || {} } : {}),
   }
+}
+
+function selectedJobType(draft: PlatformDraft) {
+  const value = draft.filters?.job_type
+  return (Array.isArray(value) ? value[0] : value) || ''
 }
 
 export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose, onStart }: CollectJobsDialogProps) {
@@ -168,20 +181,20 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
           nextLiepin.enabled = false
         }
         const configuredOrder = Array.isArray(config?.collection?.default_order) ? config.collection.default_order : ['boss']
-        const enabledFromConfig = SUPPORTED_PLATFORMS.filter(platform => config?.platforms?.[platform]?.enabled === true)
-        const nextOrder = [...configuredOrder, ...enabledFromConfig].filter(
-          (item: unknown, index, values): item is PlatformId =>
-            isSupportedPlatform(item) && values.indexOf(item) === index,
-        )
-        setDrafts({
+        const nextDrafts: Record<PlatformId, PlatformDraft> = {
           boss: nextBoss,
           zhilian: nextZhilian,
           '51job': nextJob51,
           liepin: nextLiepin,
           shixiseng: nextShixiseng,
-        })
-        const usableOrder = mode === 'full' ? nextOrder.filter(platform => !isReadonlyPlatform(platform)) : nextOrder
-        setOrder(usableOrder.length ? usableOrder : ['boss'])
+        }
+        // The queue holds exactly the checked platforms, so every checked one shows its fields.
+        const nextOrder = [...configuredOrder, ...SUPPORTED_PLATFORMS].filter(
+          (item: unknown, index, values): item is PlatformId =>
+            isSupportedPlatform(item) && values.indexOf(item) === index && nextDrafts[item].enabled,
+        )
+        setDrafts(nextDrafts)
+        setOrder(nextOrder)
         setAutoScore(mode === 'full' || config?.collection?.auto_score_default === true)
         setCityPolicy({ enabled: true, warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5, ...(config?.platforms?.boss?.search?.city_yield_policy || config?.search?.city_yield_policy || {}) })
       })
@@ -252,6 +265,14 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
 
   const updateDraft = (platform: PlatformId, key: keyof PlatformDraft, value: string | boolean) => {
     setDrafts(previous => ({ ...previous, [platform]: { ...previous[platform], [key]: value } }))
+    setError('')
+  }
+
+  const updateJobType = (jobType: string) => {
+    setDrafts(previous => {
+      const { job_type: _previous, ...filters } = previous.boss.filters || {}
+      return { ...previous, boss: { ...previous.boss, filters: jobType ? { ...filters, job_type: [jobType] } : filters } }
+    })
     setError('')
   }
 
@@ -326,7 +347,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         city_codes: cityCodes,
         max_pages: Number(draft.maxPages),
         sort: draft.sort,
-        ...(platform === 'boss' ? { city_yield_policy: cityPolicy } : {}),
+        ...(platform === 'boss' ? { city_yield_policy: cityPolicy, filters: draft.filters || {} } : {}),
       }
     }
     if (continuous && (mode !== 'collect' || enabledOrder.join(',') !== 'boss')) {
@@ -361,7 +382,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-[22px] font-semibold leading-8 tracking-tight">{mode === 'full' ? '全流程采集设置' : '岗位采集'}</h2>
-            <p className="mt-1 text-sm leading-6 text-muted">平台会按队列严格串行执行；每个平台只设置最大页数和排序。</p>
+            <p className="mt-1 text-sm leading-6 text-muted">每个平台分别设置求职类型、关键词、城市、页数和排序，按队列依次采集。</p>
           </div>
           <Button variant="ghost" size="icon" className="-mr-2 -mt-1" onClick={onClose} disabled={starting} aria-label="关闭"><X className="h-5 w-5" /></Button>
         </div>
@@ -373,7 +394,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
             <div className="mt-3 flex flex-wrap gap-2">
               <Select aria-label="未完成的 BOSS 采集任务" value={resumeRunId} onChange={event => setResumeRunId(event.target.value)}>
                 {resumableRuns.map(run => <option key={run.id} value={run.id}>
-                  {new Date(run.created_at.replace(' ', 'T') + 'Z').toLocaleString()} · {run.options.platforms.boss.cities.join('、')} · {run.options.platforms.boss.keywords.join('、')} · 每组 {run.options.platforms.boss.max_pages} 页
+                  {new Date(run.created_at.replace(' ', 'T') + 'Z').toLocaleString()} · {run.options.platforms.boss.cities.join('、')} · {run.options.platforms.boss.keywords.join('、')} · {run.options.platforms.boss.filters?.job_type?.join('、') || '类型不限'} · 每组 {run.options.platforms.boss.max_pages} 页
                 </option>)}
               </Select>
               <Button variant="secondary" disabled={Boolean(activeTask) || !resumeRunId || starting} onClick={() => void submit({ resume_run_id: resumeRunId })}>继续采集</Button>
@@ -398,8 +419,43 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
           </div>
         )}
 
-        <div className="mt-5 grid gap-4 lg:grid-cols-2">
-          {SUPPORTED_PLATFORMS.map(platform => {
+        <section aria-label="选择采集平台" className="mt-5">
+          <div className="text-[15px] font-semibold">选择平台</div>
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            {SUPPORTED_PLATFORMS.map(platform => {
+              const enabled = drafts[platform].enabled
+              const isReadonly = isReadonlyPlatform(platform)
+              const unavailable = mode === 'full' && isReadonly
+              return (
+                <label
+                  key={platform}
+                  className={`flex items-start gap-2.5 rounded-2xl border px-3.5 py-3 transition-colors ${
+                    enabled ? 'border-primary-solid bg-secondary' : 'border-card-border'
+                  } ${unavailable ? 'cursor-not-allowed opacity-60' : `cursor-pointer ${enabled ? '' : 'hover:bg-surface'}`}`}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={PLATFORM_LABELS[platform]}
+                    aria-describedby={`collect-platform-${platform}`}
+                    checked={enabled}
+                    disabled={unavailable}
+                    onChange={event => togglePlatform(platform, event.target.checked)}
+                    className="mt-0.5 h-[18px] w-[18px] shrink-0"
+                  />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold">{PLATFORM_LABELS[platform]}</span>
+                    <span id={`collect-platform-${platform}`} className="mt-0.5 block text-xs text-muted">{isReadonly ? '只读采集' : '支持投递'}</span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+          {mode === 'full' && <p className="mt-2 text-xs text-muted">只读采集的平台不进入发送全流程，请用“岗位采集”。</p>}
+          {!enabledOrder.length && <p className="mt-2 text-xs text-muted">勾选平台后，在这里填写关键词和城市。</p>}
+        </section>
+
+        <div className={`mt-4 grid items-start gap-4 ${enabledOrder.length > 1 ? 'lg:grid-cols-2' : ''}`}>
+          {enabledOrder.map((platform, index) => {
             const draft = drafts[platform]
             const label = PLATFORM_LABELS[platform]
             const isReadonly = isReadonlyPlatform(platform)
@@ -421,26 +477,39 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
               platform === 'shixiseng' ||
               platformCities.some(city => city.name === NATIONWIDE_CITY)
             return (
-              <section key={platform} className={`rounded-2xl border p-5 ${draft.enabled ? 'border-card-border bg-surface' : 'border-card-border'}`}>
+              <section key={platform} aria-label={`${label}采集条件`} className="rounded-2xl border border-card-border bg-surface p-5">
                 <div className="flex items-center justify-between gap-3">
-                  <label className="flex cursor-pointer items-center gap-2.5 text-[15px] font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={draft.enabled}
-                      disabled={mode === 'full' && isReadonly}
-                      onChange={event => togglePlatform(platform, event.target.checked)}
-                      className="h-[18px] w-[18px]"
-                    />
-                    {label}
-                    {isReadonly && (
-                      <span className="rounded-full bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info">
-                        只读采集
-                      </span>
-                    )}
-                  </label>
-                  {draft.enabled && <div className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-accent-foreground">队列 {enabledOrder.indexOf(platform) + 1}</div>}
+                  <h3 className="text-[15px] font-semibold">{label}</h3>
+                  <div className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-accent-foreground">队列 {index + 1}</div>
                 </div>
-                {draft.enabled && <div className="mt-4 space-y-3">
+                <div className="mt-4 space-y-3">
+                  {platform === 'boss' ? (
+                    <fieldset>
+                      <legend className="text-[13px] font-medium text-foreground">求职类型</legend>
+                      <div className={cn(segmentedTrack, 'mt-1.5 grid w-full grid-cols-4')}>
+                        {['', ...JOB_TYPES].map(type => (
+                          <button
+                            key={type}
+                            type="button"
+                            aria-pressed={selectedJobType(draft) === type}
+                            onClick={() => updateJobType(type)}
+                            className={cn(segmentedItem(selectedJobType(draft) === type), 'justify-center')}
+                          >
+                            {type || '不限'}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="mt-1.5 text-xs leading-5 text-muted">
+                        {selectedJobType(draft)
+                          ? `只采集${selectedJobType(draft)}岗位，详情里写明是其他类型的不会入库。`
+                          : '全职、兼职和实习都会采集。'}
+                      </p>
+                    </fieldset>
+                  ) : (
+                    <p className="text-xs leading-5 text-muted">
+                      {platform === 'shixiseng' ? '求职类型：实习（该平台只有实习岗位）。' : '求职类型：暂不支持在该平台选择。'}
+                    </p>
+                  )}
                   <label className="block text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 font-medium text-foreground">关键词（逗号或换行分隔）<Input value={draft.keywords} onChange={event => updateDraft(platform, 'keywords', event.target.value)} placeholder="AI 产品经理, 产品运营" /></label>
                   <div className="space-y-1.5">
                     <div className="text-[13px] font-medium text-foreground">搜索城市</div>
@@ -476,8 +545,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
                     <label className="text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 font-medium text-foreground">最大页数<Input type="number" min={1} max={10} value={draft.maxPages} onChange={event => updateDraft(platform, 'maxPages', event.target.value)} /></label>
                     <label className="text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 font-medium text-foreground">排序<Select value={draft.sort} onChange={event => updateDraft(platform, 'sort', event.target.value)}><option value="default">默认</option>{PLATFORM_META[platform].supportsNewestSort && <option value="newest">最新</option>}</Select></label>
                   </div>
-                </div>}
-                {!draft.enabled && mode === 'full' && isReadonly && <p className="mt-3 text-xs text-muted">当前只支持“岗位采集”，不进入发送全流程。</p>}
+                </div>
               </section>
             )
           })}

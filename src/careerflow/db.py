@@ -1168,12 +1168,54 @@ def get_jobs_by_status(conn: sqlite3.Connection, status: str) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def get_jobs_pending_confirmation(conn: sqlite3.Connection) -> list[dict]:
+def _last_manual_status_sql(status: str) -> str:
+    """SQL test: the user's latest own status change of this job was to ``status``."""
+    return f"""EXISTS (
+        SELECT 1 FROM history AS choice
+        WHERE choice.job_id = jobs.id AND choice.action = 'status_changed'
+          AND choice.detail LIKE '%修改为 {status}'
+          AND NOT EXISTS (
+              SELECT 1 FROM history AS later
+              WHERE later.job_id = jobs.id AND later.action = 'status_changed' AND later.id > choice.id
+          )
+    )"""
+
+
+# A job passes when its score does, or when the user looked at it and let it through.
+PASSED_THRESHOLD_SQL = f"(COALESCE(score, 0) >= ? OR {_last_manual_status_sql('ready')})"
+
+
+def get_jobs_held_back(conn: sqlite3.Connection, threshold: float) -> list[dict]:
+    """Get filtered jobs that reached the threshold before a hard-requirement cap lowered them.
+
+    A cap only says the resume does not mention something, so the user decides. Jobs whose
+    trace is older than the current score are left out, and so are those the user filtered.
+    """
+    rows = conn.execute(
+        f"""
+        SELECT * FROM (
+            SELECT jobs.*, CASE WHEN json_valid(trace.trace_json) THEN trace.trace_json END AS score_trace
+            FROM jobs JOIN score_traces AS trace ON trace.job_id = jobs.id
+            WHERE jobs.status = 'filtered' AND jobs.deleted_at IS NULL AND jobs.score < ?
+              AND NOT {_last_manual_status_sql('filtered')}
+        )
+        WHERE json_extract(score_trace, '$.raw_score') >= ?
+          AND json_extract(score_trace, '$.final_score') = score
+          AND json_array_length(score_trace, '$.caps') > 0
+        ORDER BY json_extract(score_trace, '$.raw_score') DESC, created_at DESC
+        """,
+        (threshold, threshold),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_jobs_pending_confirmation(conn: sqlite3.Connection, threshold: float = 0) -> list[dict]:
     """Get selected jobs whose greeting workflow is not complete."""
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         SELECT * FROM jobs
         WHERE status IN ('ready', 'approved')
           AND deleted_at IS NULL
+          AND {PASSED_THRESHOLD_SQL}
           AND (greeting IS NULL OR TRIM(greeting) = ''
                OR (status = 'ready' AND EXISTS (
                    SELECT 1 FROM history AS evaluation
@@ -1185,7 +1227,7 @@ def get_jobs_pending_confirmation(conn: sqlite3.Connection) -> list[dict]:
                      )
                )))
         ORDER BY score DESC
-    """).fetchall()
+    """, (threshold,)).fetchall()
     return [dict(row) for row in rows]
 
 

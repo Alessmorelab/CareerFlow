@@ -551,9 +551,7 @@ class WorkflowService:
         db = self._get_web_db()
         try:
             threshold = int(config.get("scoring", {}).get("threshold", DEFAULT_SCORE_THRESHOLD))
-            pending_confirmation = [
-                job for job in get_jobs_pending_confirmation(db) if int(job.get("score") or 0) >= threshold
-            ]
+            pending_confirmation = get_jobs_pending_confirmation(db, threshold)
         finally:
             db.close()
         if not pending_confirmation:

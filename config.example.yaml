@@ -11,7 +11,7 @@ profile:
   greeting_preference: ""  # 只补充招呼语语气与内容偏好，不覆盖事实和安全规则
   resume_output_dir: "./data/resumes"
   target_roles: ["你的目标岗位1", "目标岗位2", "目标岗位3"]
-  target_cities: ["北京"]
+  target_cities: ["北京"]  # 只在没有设置搜索城市时使用；评分以各平台实际搜索的城市为准
   salary_min: 15  # K
   salary_max: 25  # K
   salary_ceil_ratio: 1.5  # 岗位薪资下限超过 salary_max × 该倍数时过滤

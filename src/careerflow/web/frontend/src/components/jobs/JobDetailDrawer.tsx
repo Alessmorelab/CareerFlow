@@ -26,6 +26,7 @@ import {
   platformUsesGreetings,
   safePlatformUrl,
 } from '@/lib/platforms'
+import { scoreCapLabel } from '@/lib/scoreTrace'
 import { getStatusLabel } from '@/lib/status'
 import { confirmAction, toast } from '@/store/useAppStore'
 import type {
@@ -771,12 +772,6 @@ const TRACE_COMPONENT_LABELS: Record<string, string> = {
   practical_fit: '城市、薪资等实际条件',
 }
 
-const TRACE_CAP_LABELS: Record<string, string> = {
-  technical_required: '有硬技术缺口，分数封顶',
-  sales_acquisition_core: '核心是销售获客，分数封顶',
-  weak_core_transfer: '核心经验迁移弱，分数封顶',
-}
-
 type TraceComponent = { score?: unknown; max_score?: unknown; evidence?: unknown }
 
 function ScoreTraceDetails({ trace }: { trace: Record<string, unknown> }) {
@@ -838,7 +833,7 @@ function ScoreTraceDetails({ trace }: { trace: Record<string, unknown> }) {
       {(caps.length > 0 || gaps.length > 0 || missing) && (
         <div className="space-y-1 rounded-xl bg-warning-soft px-4 py-2.5 text-xs leading-5 text-warning-strong">
           {caps.map(cap => (
-            <p key={cap}>{TRACE_CAP_LABELS[cap] || cap}</p>
+            <p key={cap}>{scoreCapLabel(cap)}</p>
           ))}
           {gaps.length > 0 && <p>硬缺口：{gaps.join('；')}</p>}
           {missing && <p>简历里没体现：{missing}</p>}

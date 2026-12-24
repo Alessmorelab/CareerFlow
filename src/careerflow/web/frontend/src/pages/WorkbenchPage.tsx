@@ -25,6 +25,7 @@ import { OutsourcingBadge } from '@/components/jobs/OutsourcingBadge'
 import { JobDetailDrawer } from '@/components/jobs/JobDetailDrawer'
 import { TaskPipelineCard } from '@/components/workbench/TaskPipelineCard'
 import { GreetingReviewCard } from '@/components/workbench/GreetingReviewCard'
+import { HeldBackJobs } from '@/components/workbench/HeldBackJobs'
 import { PreflightPanel } from '@/components/workbench/PreflightPanel'
 import { ApplicationNews } from '@/components/applications/ApplicationNews'
 import { useHealth } from '@/hooks/useHealth'
@@ -62,6 +63,7 @@ import { cn } from '@/lib/utils'
 import { confirmAction, toast } from '@/store/useAppStore'
 import type {
   ActivityData,
+  HeldBackJob,
   HistoryItem,
   Job,
   PaginatedHistoryResponse,
@@ -221,6 +223,7 @@ export default function WorkbenchPage() {
   const [confirmedDeliveryIds, setConfirmedDeliveryIds] = useState<Set<string>>(new Set())
   const [todayFilters, setTodayFilters] = useState<JobFilters>({ ...EMPTY_JOB_FILTERS })
   const [statsScope, setStatsScope] = useState<StatsScope>('today')
+  const [decidingIds, setDecidingIds] = useState<Set<string>>(new Set())
   const [collectDialogOpen, setCollectDialogOpen] = useState(false)
   const [collectDialogMode, setCollectDialogMode] = useState<'collect' | 'full'>('collect')
   const [preflightRunning, setPreflightRunning] = useState(false)
@@ -567,6 +570,24 @@ export default function WorkbenchPage() {
       toast.success(`已放弃 ${ids.length} 个岗位`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '放弃失败')
+    }
+  }
+
+  const decideHeldBack = async (job: HeldBackJob, accept: boolean) => {
+    setDecidingIds(prev => new Set([...prev, job.id]))
+    try {
+      await apiClient.post(
+        '/api/jobs/status',
+        { job_ids: [job.id], status: accept ? 'ready' : 'skipped' },
+        { silent: true, errorMessage: '保存失败' },
+      )
+      await refresh()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobDetail(job.id) })
+      toast.success(accept ? '已加入待确认投递' : '已跳过', `${job.company}｜${job.title}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setDecidingIds(prev => new Set([...prev].filter(id => id !== job.id)))
     }
   }
 
@@ -1193,6 +1214,13 @@ export default function WorkbenchPage() {
           </div>
         </section>
       )}
+
+      <HeldBackJobs
+        jobs={workbench.held_back}
+        busyIds={decidingIds}
+        onDecide={(job, accept) => void decideHeldBack(job, accept)}
+        onDetail={setSelectedJob}
+      />
 
       {/* Pending Confirmation Queue */}
       <section>

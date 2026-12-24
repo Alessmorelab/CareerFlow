@@ -17,14 +17,17 @@ _ROLE_POLARITY = re.compile(
     r"[\s　]*"
     "(?P<verb>谢绝|拒绝|拒收|婉拒|严禁|禁止|欢迎|接受|录用|招聘|招收|招)"
     "(?P<unable>不了|不得)?"
-    r"(?:[\s　]|[\u4e00-\u9fff]){0,6}?"
+    r"(?P<scope>(?:[\s　]|[\u4e00-\u9fff]){0,6}?)"
     + rf"实习(?!{_CANDIDATE_INTERN_TAIL})"
 )
+# "不接受短期实习" turns down one kind of internship; the role itself can still be one.
+_PARTIAL_REFUSAL = re.compile(r"短期|寒假|暑期|暑假|远程|线上|兼职")
 _REFUSE_VERBS = frozenset({"谢绝", "拒绝", "拒收", "婉拒", "严禁", "禁止"})
 _NON_INTERN_ROLE = re.compile(rf"非实习(?!{_CANDIDATE_INTERN_TAIL})")
 # Affirmative full-time role. 接受全职 means "also acceptable", and 非/不是/并非 negates it.
 _EXCLUSIVE_FULL_TIME_JOB = re.compile(
-    r"只招正式|(?<!不是)(?<!并非)(?<!非)(?<!接受)(?:全职岗位|正式岗位)"
+    r"只招正式|(?<!不是)(?<!并非)(?<!非)(?<!接受)(?<!应聘)(?<!竞聘)(?<!转)(?<!转为)"
+    r"(?:全职岗位|正式岗位)"
 )
 # "本岗位为全职" / "岗位性质为全职" name the role. A candidate's 实习经验 does not cancel it.
 _DECLARED_FULL_TIME = re.compile(
@@ -41,6 +44,9 @@ _JD_ALSO_INTERNSHIP = re.compile(
 # search filter has been verified, so classify_employment can treat the
 # persisted evidence as one internship signal alongside title/JD signals.
 BOSS_INTERNSHIP_CARD = "boss_internship_card"
+# BOSS shows pay per day together with days per week only for internships.
+_DAILY_PAY = re.compile(r"[/／]\s*天\s*$")
+_DAYS_PER_WEEK = re.compile(r"^\s*\d+\s*天/周\s*$")
 _INTERNSHIP_CARD_TAG = re.compile(r"^\s*\d+\s*(?:天/周|个月)\s*$")
 
 
@@ -54,6 +60,9 @@ def _role_marks(text: str) -> tuple[bool, bool]:
     offers = False
     for match in _ROLE_POLARITY.finditer(text):
         negated = bool(match.group("neg") or match.group("unable"))
+        refuses = negated != (match.group("verb") in _REFUSE_VERBS)
+        if refuses and _PARTIAL_REFUSAL.search(match.group("scope")):
+            continue
         if match.group("verb") in _REFUSE_VERBS:
             if not negated:
                 denies = True
@@ -79,6 +88,14 @@ def has_internship_card_tag(tags) -> bool:
     )
 
 
+def _has_internship_pay(job: Mapping[str, Any]) -> bool:
+    """BOSS lists both a daily wage and days per week, e.g. 「150-200元/天」 with 「5天/周」."""
+    return bool(
+        _DAILY_PAY.search(str(job.get("salary") or ""))
+        and _DAYS_PER_WEEK.fullmatch(str(job.get("experience") or ""))
+    )
+
+
 def classify_employment(job: Mapping[str, Any]) -> EmploymentType:
     """Require positive evidence; contradictory title/JD signals remain unknown."""
     title = str(job.get("title") or "")
@@ -89,18 +106,18 @@ def classify_employment(job: Mapping[str, Any]) -> EmploymentType:
     jd_denies, jd_offers = _role_marks(jd)
     denies_internship = title_denies or jd_denies
     signals: set[EmploymentType] = set()
-    if denies_internship or re.search(r"全职|正式岗", title) or _exclusive_full_time_jd(jd, title_offers or jd_offers):
+    if denies_internship or re.search(r"全职(?![\s　]*实习)|正式岗", title) or _exclusive_full_time_jd(jd, title_offers or jd_offers):
         signals.add("full_time")
     if not denies_internship and re.search(r"实习|\bintern(?:ship)?\b", title, re.I):
         signals.add("internship")
     if re.search(r"兼职", title):
         signals.add("part_time")
     if (str(job.get("source_platform") or "boss") == "boss"
-            and job.get("employment_source") == BOSS_INTERNSHIP_CARD
+            and (job.get("employment_source") == BOSS_INTERNSHIP_CARD or _has_internship_pay(job))
             and not denies_internship):
         signals.add("internship")
     signals.update(_TYPE_NAMES[match] for match in _EXPLICIT_TYPE.findall(jd))
-    # Daily pay, campus recruitment and past internship experience are not proof.
+    # Daily pay alone, campus recruitment and past internship experience are not proof.
     return next(iter(signals)) if len(signals) == 1 else "unknown"
 
 
@@ -108,11 +125,10 @@ def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def internship_only(config: Mapping[str, Any]) -> bool:
-    """Only the explicit BOSS internship-only filter enables this guard.
+def selected_job_types(config: Mapping[str, Any]) -> frozenset[str]:
+    """求职类型 chosen for BOSS (全职 / 兼职 / 实习); empty means 不限.
 
     Platform filters override legacy search filters, including an empty mapping.
-    Mixed selections must not accidentally turn into an internship-only search.
     """
     boss = _mapping(_mapping(_mapping(config.get("platforms")).get("boss")).get("search"))
     filters = boss.get("filters") if "filters" in boss else _mapping(config.get("search")).get("filters")
@@ -120,8 +136,16 @@ def internship_only(config: Mapping[str, Any]) -> bool:
     if isinstance(value, str):
         value = [value]
     if not isinstance(value, list) or not value or not all(isinstance(item, str) for item in value):
-        return False
-    return {item.strip() for item in value} == {"实习"}
+        return frozenset()
+    return frozenset(item.strip() for item in value)
+
+
+def internship_only(config: Mapping[str, Any]) -> bool:
+    """Only the explicit BOSS internship-only filter enables this guard.
+
+    Mixed selections must not accidentally turn into an internship-only search.
+    """
+    return selected_job_types(config) == {"实习"}
 
 
 def internship_config_error(config: Mapping[str, Any]) -> str:
@@ -149,3 +173,20 @@ def internship_rejection(job: Mapping[str, Any], config: Mapping[str, Any]) -> s
     if kind in {"full_time", "part_time"}:
         return "仅实习：非实习岗位"
     return "仅实习：职位类型待核实，禁止自动投递"
+
+
+def collection_type_rejection(job: Mapping[str, Any], config: Mapping[str, Any]) -> str:
+    """Why a BOSS job does not match the 求职类型 chosen for this collection run.
+
+    Collection only: collecting 全职 later must not hide internships already in the pool.
+    An unverified type passes for 全职/兼职, because BOSS itself applied that filter.
+    """
+    reason = internship_rejection(job, config)
+    selected = selected_job_types(config)
+    if reason or not selected:
+        return reason
+    kind = classify_employment(job)
+    label = next((name for name, value in _TYPE_NAMES.items() if value == kind), "")
+    if label and label not in selected:
+        return f"求职类型不符：这是{label}岗位，本次只采集{'、'.join(sorted(selected))}"
+    return ""

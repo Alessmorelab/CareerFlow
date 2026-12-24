@@ -1,6 +1,7 @@
 """AI Scorer - Match jobs against resume using Claude API."""
 
 import json
+import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from threading import Lock
@@ -10,7 +11,8 @@ from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from careerflow.ai.credentials import AIRequestError, call_anthropic_text, get_ai_api_key
 from careerflow.ai.prefilter import _parse_salary_range_k, has_shixiseng_nonmonthly_pay, quick_score
-from careerflow.cancellation import OperationCancelled, run_cancellable, stop_requested
+from careerflow.cancellation import OperationCancelled, get_stop_event, run_cancellable, stop_requested
+from careerflow.cities import NATIONWIDE_CITY, accepted_cities
 from careerflow.collection.text import clean_job_description
 from careerflow.config import DEFAULT_SCORE_THRESHOLD
 from careerflow.db import (
@@ -30,6 +32,11 @@ from careerflow.scoring_selection import select_scoring_jobs, validate_options
 from careerflow.web.resume_paths import configured_resume_file
 
 console = Console()
+
+# Waits before repeating a request that failed for a passing reason. A short outage should
+# not end a whole batch; a lasting one still pauses it, with the unfinished jobs kept.
+TRANSIENT_RETRY_DELAYS = (5, 20, 60)
+
 
 def get_scoring_concurrency(config: dict) -> int:
     """Return a conservative, user-configurable AI scoring worker count."""
@@ -79,7 +86,7 @@ SCORING_PROMPT = """你是一位严谨的招聘匹配评估员。请依据完整
 2. 可迁移证据（0-25分）：有相近问题、工作方法及可核对成果20-25；有部分相关方法与成果13-19；只有通用辅助经验5-12；几乎无相关证据0-4。
 3. 硬性要求（0-15分）：先逐项列出JD明确必备的年限、学历、资格、技能或现有资源，再核对证据。全部有证据满足或未提出硬要求才给15；仅次要条件待确认11-14；至少一项关键必备条件未体现或不满足6-10；主要必备条件缺乏支持0-5。未知不等于不满足，也不等于已满足；不得把“需确认是否满足”同时评为15分。
 4. 工具与行业（0-10分）：工具、产品类型、客户类型或行业背景；JD仅写“优先/加分”时不能当作硬缺口。
-5. 实际条件（0-10分）：仅评价已知的城市、薪资与工作方式；已知条件匹配且无明确冲突时给10分，不因未写驻场意愿或臆测稳定性扣分。
+5. 实际条件（0-10分）：仅评价已知的城市、薪资与工作方式；岗位在任一目标城市（含其下辖区县）即为城市匹配，不得因此扣分或列为待确认；已知条件匹配且无明确冲突时给10分，不因未写驻场意愿或臆测稳定性扣分。
 
 ## 薪资判断
 程序按月薪范围核对的结果：{salary_fit}
@@ -227,6 +234,43 @@ def _call_claude(prompt: str, config: dict, max_tokens: int | None = None) -> st
     return run_cancellable(request_score, config)
 
 
+def _is_transient(exc: AIRequestError) -> bool:
+    """Whether the same request may succeed shortly, as opposed to a setting the user must fix."""
+    if exc.kind in {"network", "rate_limit"}:
+        return True
+    status = exc.status_code
+    # A 200 that is not JSON is usually a wrong address answering with a web page.
+    return exc.kind == "request_failed" and (status is None or status == 408 or status >= 500)
+
+
+def _request_ai(prompt: str, config: dict, job: dict, max_tokens: int | None = None) -> str | None:
+    """Call the model, waiting and repeating when the service is briefly unavailable."""
+    arguments = (prompt, config) if max_tokens is None else (prompt, config, max_tokens)
+    total = len(TRANSIENT_RETRY_DELAYS)
+    retries = 0
+    while True:
+        try:
+            return _call_claude(*arguments)
+        except AIRequestError as exc:
+            if not _is_transient(exc):
+                raise
+            if retries == total:
+                raise AIRequestError(
+                    exc.kind, f"{exc.user_message}，自动重试 {total} 次仍未恢复", exc.status_code
+                ) from exc
+            delay = TRANSIENT_RETRY_DELAYS[retries]
+            retries += 1
+            _notify(
+                config,
+                f"{job['company']}｜{job['title']}：{exc.user_message}，{delay} 秒后自动重试（{retries}/{total}）。",
+            )
+            stop_event = get_stop_event(config)
+            if stop_event is None:
+                time.sleep(delay)
+            elif stop_event.wait(delay):
+                raise OperationCancelled("用户已请求停止") from exc
+
+
 def _salary_fit_summary(salary: str, salary_min: float, salary_max: float, salary_ceil: float) -> str:
     """Supply the same interval arithmetic as the prefilter, including endpoints."""
     parsed = _parse_salary_range_k(salary)
@@ -253,16 +297,20 @@ def _build_scoring_prompt(job: dict, resume: str, config: dict | None = None) ->
     salary_max = _as_number(profile.get("salary_max", 0))
     salary_ceil_ratio = max(_as_number(profile.get("salary_ceil_ratio", 1.5)), 1.0)
     salary_ceil = salary_max * salary_ceil_ratio if salary_max > 0 else 0
-    target_cities = profile.get("target_cities") or []
-    if isinstance(target_cities, list):
-        target_cities = "、".join(str(city) for city in target_cities)
+    cities = accepted_cities(config, str(job.get("source_platform") or "boss"))
+    if cities == [NATIONWIDE_CITY]:
+        target_cities = "不限（全国均可）"
+    elif cities:
+        target_cities = "、".join(cities) + ("（任一即可）" if len(cities) > 1 else "")
+    else:
+        target_cities = "未填写"
     return SCORING_PROMPT.format(
         # Arbitrary character cuts can remove the only evidence for a core duty.
         resume=resume,
         title=job["title"],
         company=job["company"],
         city=job.get("city") or "未识别",
-        target_cities=target_cities or "未填写",
+        target_cities=target_cities,
         salary=job["salary"],
         experience=job["experience"],
         education=job.get("education", "") or "未识别",
@@ -704,7 +752,7 @@ def _request_score(
     ai_cfg = config.get("ai", {}) if isinstance(config.get("ai"), dict) else {}
     response: str | None = None
     try:
-        response = _call_claude(_build_scoring_prompt(job, resume, config), config)
+        response = _request_ai(_build_scoring_prompt(job, resume, config), config, job)
     except AIRequestError as exc:
         if exc.kind == "output_truncated":
             _notify(config, f"{job['company']}｜{job['title']} 的评分回答被截断，正在增大输出 Token 上限后重试。")
@@ -714,7 +762,7 @@ def _request_score(
                 configured_tokens = 8192
             retry_tokens = min(max(configured_tokens * 2, 512), 65536)
             try:
-                response = _call_claude(_build_scoring_prompt(job, resume, config), config, retry_tokens)
+                response = _request_ai(_build_scoring_prompt(job, resume, config), config, job, retry_tokens)
             except AIRequestError as retry_exc:
                 if retry_exc.kind == "empty_response":
                     # 空响应用保持"空结果"语义：落入下方按配置重试，仍空则岗位级失败（#101 回归）。
@@ -727,7 +775,7 @@ def _request_score(
         elif exc.kind == "output_limit":
             _notify(config, f"{job['company']}｜{job['title']} 正在降低输出 Token 上限后重试评分。")
             try:
-                response = _call_claude(_build_scoring_prompt(job, resume, config), config, 128)
+                response = _request_ai(_build_scoring_prompt(job, resume, config), config, job, 128)
             except AIRequestError as retry_exc:
                 if retry_exc.kind == "empty_response":
                     response = None
@@ -742,7 +790,7 @@ def _request_score(
             except (TypeError, ValueError):
                 retry_tokens = 1024
             try:
-                response = _call_claude(_build_scoring_prompt(job, resume, config), config, retry_tokens)
+                response = _request_ai(_build_scoring_prompt(job, resume, config), config, job, retry_tokens)
             except AIRequestError as retry_exc:
                 if retry_exc.kind == "empty_response":
                     response = None
@@ -768,7 +816,7 @@ def _request_score(
             f"{job['company']}｜{job['title']} 未返回完整评分，正在重试（{attempt}/{max_attempts}）。",
         )
         try:
-            response = _call_claude(_build_scoring_prompt(job, resume, config), config)
+            response = _request_ai(_build_scoring_prompt(job, resume, config), config, job)
         except AIRequestError as retry_exc:
             if retry_exc.kind in {"token_quota", "rate_limit", "auth", "network", "request_failed"}:
                 return ScoreOutcome(pause_reason=str(retry_exc))
@@ -798,7 +846,7 @@ def _score_job_with_ai(
         return outcome
 
     try:
-        response = _call_claude(_build_review_prompt(job, resume, first, config), config)
+        response = _request_ai(_build_review_prompt(job, resume, first, config), config, job)
     except AIRequestError as exc:
         if exc.kind in {"token_quota", "rate_limit", "auth", "network", "request_failed"}:
             return ScoreOutcome(result=first, pause_reason=str(exc))
@@ -876,6 +924,7 @@ def score_jobs(
         prefiltered = 0
         processed = 0
         failed = 0
+        held_back = 0
         pause_reason = ""
 
         with Progress(
@@ -990,6 +1039,7 @@ def score_jobs(
                             scored += 1
                         else:
                             filtered += 1
+                            held_back += int(result.raw_score >= threshold)
                         completed_job = True
                     elif outcome.failure_detail:
                         with immediate_transaction(db):
@@ -1034,6 +1084,8 @@ def score_jobs(
                 f"AI 评分已安全暂停：{pause_reason}。已完成结果已保存，剩余 {len(remaining_job_ids)} 个岗位下次运行会继续处理。",
                 error=True,
             )
+        if held_back:
+            _notify(config, f"有 {held_back} 个岗位原始分达标，但因硬性要求缺少证据被压分，已放到工作台的“高分但被压分”，由你决定。")
         if failed:
             _notify(config, f"本轮有 {failed} 个岗位评分失败并保留为待处理，可稍后重试。")
         if remaining_job_ids:

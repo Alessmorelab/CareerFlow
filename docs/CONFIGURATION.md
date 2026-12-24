@@ -12,7 +12,7 @@
 | `search` | `keywords`, `cities`, `max_pages` | 默认搜索策略 |
 | `platforms` | `boss`, `zhilian`, `51job`, `liepin`, `shixiseng` | 各平台开关与独立搜索条件 |
 | `collection` | `daily_search_page_limit`, `risk_pause_*` | 采集额度与风险暂停策略 |
-| `scoring` | `threshold`, `max_candidates` | 评分阈值与候选数量 |
+| `scoring` | `threshold`, `max_candidates` | 评分阈值与候选数量。原始分达标、只因硬性要求缺少证据被压到阈值以下的岗位，会列在工作台的「高分但被压分」，由你决定 |
 | `throttle` | `daily_limit`, `interval_min/max`, `send_windows`, `day_off_probability` | 低频发送策略，见下文 |
 | `ai` | `service`, `provider`, `model`, `base_url` | AI 服务与接口；凭据由本地面板单独保存 |
 | `monitor` | `interval`, `auto_reply_hr_questions`, `max_conversations_per_cycle` | 回复监听设置；自动回复默认关闭 |
@@ -79,9 +79,16 @@ careerflow ai-status
 - 不关闭人工确认。
 - 不提高默认访问频率，也不要尝试绕过验证码、登录墙或平台限制。
 
-## BOSS 仅实习筛选
+## BOSS 求职类型
 
-- 在 BOSS 搜索条件中将职位类型单独设为「实习」，并启用 `profile.allow_internship`。
+采集弹窗里可以选「不限 / 全职 / 兼职 / 实习」，会记住上次的选择，对应
+`platforms.boss.search.filters.job_type`。选定一种后，采集器用 BOSS 自己的筛选搜索，
+并在读完详情后再核对一次，标题或 JD 写明是其他类型的岗位不入库。
+选「全职」或「兼职」只影响本次采集，不影响岗位池里已有的岗位；选「实习」还会按下面的规则拦截评分和投递。
+
+### 仅实习
+
+- 将求职类型设为「实习」，并启用 `profile.allow_internship`。
   同时选择全职/兼职时，不会启用「仅实习」拦截；其他平台不受此规则影响。
   若未开启接受实习却选择仅实习，启动时会明确报配置冲突，不打开浏览器或入库。
   即使没有仅实习筛选，BOSS 详情明确为实习且未开启接受实习时，详情后和发送前仍会拦截。
@@ -90,7 +97,8 @@ careerflow ai-status
 - 列表缺少类型时继续读详情。实习判定看标题与 JD 中明确的职位类型；仅实习筛选已确认生效时，
   BOSS 卡片上的「X天/周」或「X个月」标签会记为 `employment_source=boss_internship_card`，
   作为一条实习证据。该证据只在来源平台为 BOSS 且值精确匹配时生效。
-  「校招」「日薪」「有实习经历优先」不单独构成实习证据。标题或 JD 出现全职、兼职，
+  BOSS 岗位同时标着日薪和「X天/周」时也算实习证据，不依赖筛选。
+  「校招」、只有日薪、「有实习经历优先」不单独构成实习证据；「不接受短期实习」不算拒绝实习。标题或 JD 出现全职、兼职，
   或「非实习」「不招实习」「不接受实习」等冲突信号时，岗位仍会被过滤。
 - AI 预筛、面板展示和发送前会从数据库重新核对，因此只存在于当次采集内存中的标签不能代替已保存的证据；
   没有该证据的旧岗位仍按原规则拦截。

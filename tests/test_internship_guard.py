@@ -833,3 +833,82 @@ console.log("internship card tags DOM: ok");
     result = subprocess.run([node, "-e", code], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip() == "internship card tags DOM: ok"
+
+
+# --- 采集前选择的求职类型 ---
+
+DAILY = {"salary": "150-200元/天", "experience": "5天/周", "source_platform": "boss"}
+
+
+@pytest.mark.parametrize("title,jd,changes,expected", [
+    ("Agent全栈开发", "负责开发", {}, "internship"),
+    ("Agent全栈开发", "负责开发", {"experience": "经验不限"}, "unknown"),
+    ("Agent全栈开发", "负责开发", {"salary": "10-20K"}, "unknown"),
+    ("Agent全栈开发", "负责开发", {"source_platform": "zhilian"}, "unknown"),
+    ("Agent全栈开发", "不接受实习。", {}, "full_time"),
+    ("Agent全栈开发", "职位类型：全职", {}, "unknown"),
+    ("java实习生", "实习转正岗，不接受短期实习。", {}, "internship"),
+    ("java开发实习生 全职实习-可转正", "负责开发", {}, "internship"),
+    ("测试实习生", "纯实习岗，将来可按公告应聘正式岗位", {}, "internship"),
+])
+def test_boss_daily_pay_with_days_per_week_is_an_internship(title, jd, changes, expected):
+    assert classify_employment({"title": title, "jd": jd, **DAILY, **changes}) == expected
+
+
+@pytest.mark.parametrize("job_type,title,jd,count", [
+    ("全职", "后端开发", "负责开发", 1),  # BOSS applied the filter, the text says nothing against it
+    ("全职", "后端开发", "职位类型：全职", 1),
+    ("全职", "后端实习生", "负责开发", 0),
+    ("全职", "兼职开发", "负责开发", 0),
+    ("兼职", "兼职开发", "负责开发", 1),
+    ("兼职", "后端开发", "职位类型：全职", 0),
+    ("兼职", "后端实习生", "负责开发", 0),
+])
+def test_collection_keeps_only_the_chosen_job_type(job_type, title, jd, count):
+    from careerflow.collection.platforms.boss import js_verify_job_type
+
+    script = js_verify_job_type(job_type)
+    filters = {"job_type": [job_type]}
+    with patch("careerflow.collection.platforms.boss.js_verify_job_type", return_value=JS_VERIFY_INTERNSHIP_FILTER):
+        _, items, events, _ = collect_fixture(title, jd, filters=filters)
+    assert len(items) == count
+    assert sum("求职类型不符" in str(e.get("message")) for e in events) == 1 - count
+    # The page must confirm this very type; the fixture answers "{}" to the real script.
+    result, items, _, scripts = collect_fixture(title, jd, filters=filters)
+    assert script in scripts
+    assert items == []
+    assert result.reason_code == "job_type_filter_not_applied"
+    assert f"“{job_type}”" in result.message
+
+
+def test_choosing_full_time_does_not_block_internships_already_in_the_pool():
+    config = deepcopy(CONFIG)
+    config["platforms"]["boss"]["search"]["filters"] = {"job_type": ["全职"]}
+    job = {"title": "Go实习生", "jd": "开发", "salary": "10-20K", "source_platform": "boss"}
+    assert internship_rejection(job, config) == ""
+    assert quick_score(job, config)[0] > 0
+
+
+@pytest.mark.parametrize("filters", [{}, {"degree": ["本科"]}, {"job_type": ["实习"]}])
+def test_start_remembers_the_job_type_choice(filters):
+    import test_web_api_routes as web_tests
+    from web_test_support import server
+
+    from careerflow.collection.orchestrator import normalize_collection_options
+
+    stale = {"job_type": ["全职"]}
+    search = {"keywords": ["Go"], "cities": ["深圳"]}
+    config = {"profile": {"allow_internship": True}, "search": {**search, "filters": stale},
+              "platforms": {"boss": {"enabled": True, "search": {**search, "filters": stale}}}}
+    runner, saved = MagicMock(), []
+    runner.start.side_effect = lambda _mode, _config, before_start=None: before_start() or {"id": "t"}
+    options = {"platform_order": ["boss"], "platforms": {"boss": {**search, "filters": filters}}}
+    with patch.object(server, "load_config", return_value=config), \
+         patch.object(server, "task_runner", runner), \
+         patch.object(server, "_write_config", side_effect=saved.append), \
+         patch.object(server, "_preflight_messages", return_value=[]):
+        status, _, body = web_tests.WebApiRouteTests()._request(
+            "/api/workbench/task", method="POST", json_body={"mode": "collect", "options": options},
+        )
+    assert status.startswith("200"), body
+    assert normalize_collection_options(saved[0], None)["platforms"]["boss"]["filters"] == filters

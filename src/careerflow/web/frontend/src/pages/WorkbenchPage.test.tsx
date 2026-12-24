@@ -361,4 +361,41 @@ describe('WorkbenchPage', () => {
       expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain('/api/workbench/preflight?mode=full'),
     )
   })
+
+  it('moves a held-back job into the confirmation queue when the user accepts it', async () => {
+    const job = {
+      id: 'capped', company: '星辰科技', title: 'Agent 开发', salary: '15-25K', city: '武汉', score: 55, status: 'filtered',
+      score_reason: '缺少 Linux 证据', source_platform: 'boss', url: 'https://www.zhipin.com/job_detail/1.html',
+    }
+    let accepted = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/workbench') {
+        return jsonResponse({
+          pending_confirmation: accepted ? [{ ...job, status: 'ready' }] : [],
+          held_back: accepted
+            ? []
+            : [{ ...job, raw_score: 78, score_caps: ['technical_required'], hard_gaps: ['熟悉 Linux→未体现'] }],
+        })
+      }
+      if (url === '/api/jobs/status' && init?.method === 'POST') {
+        accepted = true
+        return jsonResponse({ affected_count: 1 })
+      }
+      if (url.startsWith('/api/activity') || url.startsWith('/api/top-companies') || url.startsWith('/api/collection/sessions')) {
+        return jsonResponse([])
+      }
+      if (url.startsWith('/api/history')) return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 })
+      return jsonResponse({ ok: true })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderWorkbench()
+
+    const section = await screen.findByRole('region', { name: '高分但被压分' })
+    fireEvent.click(within(section).getByRole('button', { name: '我符合，加入待确认' }))
+    expect(await screen.findByRole('checkbox', { name: '选择 星辰科技 Agent 开发' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '高分但被压分' })).toBeNull()
+    const [, request] = fetchMock.mock.calls.find(([url]) => String(url) === '/api/jobs/status')!
+    expect(JSON.parse(String(request?.body))).toEqual({ job_ids: ['capped'], status: 'ready' })
+  })
 })

@@ -192,10 +192,18 @@ export interface WorkbenchTask {
   progress?: StructuredTaskProgress
 }
 
+/** A filtered job whose own score passed before a hard-requirement cap lowered it. */
+export interface HeldBackJob extends Job {
+  raw_score: number
+  score_caps: string[]
+  hard_gaps: string[]
+}
+
 export interface WorkbenchData {
   funnel: FunnelData
   funnel_today: FunnelData
   pending_confirmation: Job[]
+  held_back: HeldBackJob[]
   pending_greetings: Job[]
   send_errors: Job[]
   needs_resume: Job[]

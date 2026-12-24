@@ -18,7 +18,7 @@ from careerflow.ai.credentials import call_anthropic_text
 from careerflow.browser import close_tab, evaluate, new_tab, print_pdf, screenshot, wait_for_load
 from careerflow.cancellation import OperationCancelled, run_cancellable, stop_requested
 from careerflow.config import DEFAULT_SCORE_THRESHOLD
-from careerflow.db import configured_db_path, get_db
+from careerflow.db import PASSED_THRESHOLD_SQL, configured_db_path, get_db
 from careerflow.redaction import redact_sensitive, sensitive_values
 from careerflow.web.resume_paths import configured_resume_file, resume_file
 
@@ -1241,7 +1241,8 @@ def generate_all_resumes(config: dict) -> int:
 
         # Get scored jobs without resume
         rows = db.execute(
-            "SELECT id FROM jobs WHERE deleted_at IS NULL AND source_platform = 'boss' AND status IN ('scored', 'ready', 'approved') AND score >= ? AND resume_path IS NULL",
+            "SELECT id FROM jobs WHERE deleted_at IS NULL AND source_platform = 'boss' "
+            f"AND status IN ('scored', 'ready', 'approved') AND {PASSED_THRESHOLD_SQL} AND resume_path IS NULL",
             (threshold,)
         ).fetchall()
 

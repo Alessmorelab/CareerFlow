@@ -297,7 +297,10 @@ class WebApiRouteTests(unittest.TestCase):
                 status, _, _ = self._request("/api/config/models", "POST", payload)
                 self.assertTrue(status.startswith("400"))
                 discover.assert_not_called()
-        with patch.object(server, "_sanitize_config_for_write", return_value={}), patch("careerflow.web.settings.list_ai_models", side_effect=RuntimeError("private-secret")):
+        # The saved service comes from the test, not from the developer's own config.yaml.
+        with patch.object(server, "load_config", return_value={"ai": {}}), \
+             patch.object(server, "_sanitize_config_for_write", return_value={}), \
+             patch("careerflow.web.settings.list_ai_models", side_effect=RuntimeError("private-secret")):
             status, _, body = self._request("/api/config/models", "POST", {"ai": {}})
         self.assertTrue(status.startswith("500"))
         self.assertNotIn("private-secret", body)

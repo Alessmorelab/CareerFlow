@@ -1005,7 +1005,7 @@ export default function SettingsPage() {
                           <div className="space-y-3 rounded-xl border border-card-border bg-card p-3.5">
                             <p className="text-sm font-medium text-foreground">BOSS 高级搜索筛选（可选）</p>
                             <div className="grid gap-3 md:grid-cols-2">
-                              <Field label="职位类型">
+                              <Field label="求职类型">
                                 <Select
                                   value={Array.isArray(bossFilters.job_type) ? bossFilters.job_type[0] || '' : ''}
                                   onChange={event =>

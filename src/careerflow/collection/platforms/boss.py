@@ -15,8 +15,8 @@ import httpx
 
 from careerflow.ai.prefilter import quick_score
 from careerflow.employment import (
-    BOSS_INTERNSHIP_CARD, has_internship_card_tag, internship_config_error,
-    internship_only, internship_rejection,
+    BOSS_INTERNSHIP_CARD, collection_type_rejection, has_internship_card_tag,
+    internship_config_error, internship_only, selected_job_types,
 )
 from careerflow.browser import close_tab, evaluate, navigate, new_tab, scroll, wait_for_load
 from careerflow.cities import get_city_code
@@ -132,13 +132,19 @@ def _salary_decode_failure_action(config: Any) -> str:
     return value if value in _SALARY_DECODE_ACTIONS else "stop"
 
 
-JS_VERIFY_INTERNSHIP_FILTER = """(() => {
+def js_verify_job_type(label: str) -> str:
+    """Script that is true only when BOSS shows this 求职类型 as the one selected."""
+    code = BOSS_FILTER_OPTIONS["job_type"][label]
+    return f"""(() => {{
     const selected = Array.from(document.querySelectorAll('.condition-filter-select [ka*="jobType"].active'));
-    return new URL(location.href).searchParams.get('jobType') === '1902'
+    return new URL(location.href).searchParams.get('jobType') === '{code}'
         && selected.length === 1
-        && selected[0].textContent.trim() === '实习'
-        && selected[0].getAttribute('ka').endsWith('-1902');
-})()"""
+        && selected[0].textContent.trim() === '{label}'
+        && selected[0].getAttribute('ka').endsWith('-{code}');
+}})()"""
+
+
+JS_VERIFY_INTERNSHIP_FILTER = js_verify_job_type("实习")
 
 JS_IS_SCROLL_LIST = "Boolean(document.querySelector('.page-jobs .job-list-container .rec-job-list'))"
 
@@ -449,6 +455,17 @@ class BossCollector:
             },
         }}
         only_internships = internship_only(type_config)
+        job_types = selected_job_types(type_config)
+        only_type = next(iter(job_types)) if len(job_types) == 1 else ""
+        verify_type_script = js_verify_job_type(only_type) if only_type else ""
+
+        def type_filter_not_applied() -> PlatformCollectionResult:
+            return make_result(
+                self.platform, "completed_with_shortage",
+                "internship_filter_not_applied" if only_internships else "job_type_filter_not_applied",
+                f"无法确认 BOSS 的“{only_type}”筛选已生效，已停止；请在网站核对求职类型后重试",
+            )
+
         worker_target: str | None = None
         detail_worker: str | None = None
         page_failures = 0
@@ -575,13 +592,10 @@ class BossCollector:
                                 or generate_boss_job_id(job["url"]) not in loaded_ids]
                     loaded_ids.update(list_ids(jobs))
                     # Scroll loads one batch on the same search page: confirm the
-                    # internship filter is still in effect before the batch is
+                    # job type filter is still in effect before the batch is
                     # processed. DOM-only check; no extra request or quota.
-                    if only_internships and self.browser.evaluate(worker_target, JS_VERIFY_INTERNSHIP_FILTER) is not True:
-                        raise ListStopped(make_result(
-                            self.platform, "completed_with_shortage", "internship_filter_not_applied",
-                            "无法确认 BOSS 实习筛选已生效，已停止；请在网站核对职位类型后重试",
-                        ))
+                    if verify_type_script and self.browser.evaluate(worker_target, verify_type_script) is not True:
+                        raise ListStopped(type_filter_not_applied())
                     return new_jobs
             if not valid_list_seen:
                 raise ListStopped(make_result(self.platform, "failed", "list_parse_failed", "BOSS 滚动列表无法解析，需要检查页面"))
@@ -763,12 +777,8 @@ class BossCollector:
                                     return make_result(self.platform, "stopped", "user_stopped", "用户已停止")
                                 if signal:
                                     return risk(signal["kind"], signal["evidence"])
-                                if only_internships:
-                                    if self.browser.evaluate(worker_target, JS_VERIFY_INTERNSHIP_FILTER) is not True:
-                                        return make_result(
-                                            self.platform, "completed_with_shortage", "internship_filter_not_applied",
-                                            "无法确认 BOSS 实习筛选已生效，已停止；请在网站核对职位类型后重试",
-                                        )
+                                if verify_type_script and self.browser.evaluate(worker_target, verify_type_script) is not True:
+                                    return type_filter_not_applied()
                                 self._refresh_font_digits(worker_target)
                                 scroll_list = self.browser.evaluate(worker_target, JS_IS_SCROLL_LIST) is True
                                 jobs = read_list()
@@ -924,7 +934,7 @@ class BossCollector:
                                 combo_complete = False
                                 hooks.on_parse_failed("BOSS 详情缺少职位、公司、链接或 JD")
                                 continue
-                            type_reason = internship_rejection(merged.as_job_record(), type_config)
+                            type_reason = collection_type_rejection(merged.as_job_record(), type_config)
                             if type_reason:
                                 hooks.on_event(message=type_reason, increment_filtered=True)
                                 continue
