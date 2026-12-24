@@ -273,9 +273,10 @@
 - **统计与漏斗**：`GET /api/funnel`、`GET /api/stats`、`GET /api/activity`、`GET /api/top-companies`
 - **工作台与预检**：`GET /api/workbench`、`GET|POST /api/workbench/preflight`、`POST /api/workbench/task`、`POST /api/workbench/task/<task_id>/stop`、`POST /api/workbench/deliver`、`POST /api/workbench/reject`、`POST /api/workbench/greetings`、`GET /api/diagnostics/ai`
 - **采集与评分生命周期**：`GET /api/collection/runs`、`GET /api/collection/runs/<run_id>`、`GET /api/collection/sessions`、`POST /api/collection/sessions/<session_id>/<action>`、`POST /api/scoring/preview`、`POST /api/scoring/start`、`GET /api/scoring/runs`、`POST /api/scoring/runs/<run_id>/{pause,resume,end}`
-- **岗位管理**：`GET /api/jobs`、`GET /api/jobs/search`、`GET /api/jobs/<job_id>`、`POST /api/jobs/<job_id>/greeting`、`POST /api/jobs/<job_id>/greeting-selection`、`GET /api/jobs/<job_id>/score-trace`、`POST /api/jobs/<job_id>/mark-resume-sent`、`GET /api/jobs/<job_id>/resume/download`、`GET|PUT /api/jobs/<job_id>/outreach-resume`、`POST /api/jobs/<job_id>/outreach-resume/review`、`GET /api/jobs/<job_id>/outreach-resume/image`、`POST /api/jobs/{export,soft-delete,restore,manual-sent,status,permanent-delete}`
+- **岗位管理**：`GET /api/jobs`、`GET /api/jobs/search`、`GET /api/jobs/<job_id>`、`POST /api/jobs/<job_id>/greeting`、`POST /api/jobs/<job_id>/greeting-selection`、`GET /api/jobs/<job_id>/score-trace`、`POST /api/jobs/<job_id>/mark-resume-sent`、`GET /api/jobs/<job_id>/resume/download`、`GET|PUT /api/jobs/<job_id>/outreach-resume`、`POST /api/jobs/<job_id>/outreach-resume/review`、`GET|PUT /api/jobs/<job_id>/resume/tuning`、`POST /api/jobs/<job_id>/resume/tuning/{suggest,revise,export}`、`GET /api/jobs/<job_id>/resume/tuning/word`、`GET /api/jobs/<job_id>/outreach-resume/image`、`POST /api/jobs/{export,soft-delete,restore,manual-sent,status,permanent-delete}`
 - **沟通历史与回复处理**：`GET /api/history`、`GET /api/history/unresolved-replies/count`、`POST /api/history/<history_id>/{open-chat,prepare-reply,reply,dismiss,resume-retry,resume-dismiss}`。`reply` 的请求体为 `{message, send?}`：`send: true` 在 BOSS 真正发送并核实后才记录；省略或为 `false` 时只记录为手动回复，不发送。响应含 `sent`，未发送时返回 `error` 和 `code`
 - **配置、城市与简历**：`GET|POST /api/config`、`POST /api/config/models`、`GET /api/config/schema`、`GET /api/config/download`、`GET|POST|DELETE /api/config/blocked-companies`、`GET /api/config/cities`、`POST /api/config/cities/lookup`、`GET /api/cities`、`POST /api/cities/refresh`、`GET|DELETE /api/resume`、`GET /api/resume/original`、`POST /api/resume/upload`
+- **首次设置、备份与运行**：`GET /api/setup`（五步清单）、`POST /api/browser/open`（打开专用 Chrome，未找到时 409 `chrome_unavailable`）、`GET /api/about`、`GET /api/backup`、`GET /api/diagnostics/report`、`POST /api/shutdown`（有任务在运行时 409）
 - **Local Agent API（兼容保留）**：`GET /api/agent/{state,tools,onboarding,evaluations/pending}`、`POST /api/agent/{evaluations,config/preview,config/apply,tasks}`
 
 ---
@@ -360,7 +361,8 @@
 2. **Python 单元测试与回归测试**：`pytest` 全量通过（无真实公网与外部 Chrome 依赖，支持离线/沙盒执行）。
 3. **前端静态类型检查与构建**：`npm ci && npm run build`（即 `tsc && vite build`）零错误通过并产出 `dist/index.html`。
 4. **前端单测**：`npm test`（`vitest run`）全量通过。
-5. **CLI 与打包冒烟**：`pip install -e .` 后验证 `careerflow --help`、`careerflow --version` 与 `python -c "import careerflow"`。
+5. **安装冒烟**：在 macOS、Windows 和 Linux 上运行安装脚本，再验证 `careerflow start`、`backup` 和 `stop`。
+6. **端到端**：`tests/e2e` 用真实的 Chrome 和本机的假招聘网站、假 AI 服务走完整流程；每个页面都要能打开且没有脚本错误。
 
 ### 6.2 专项测试覆盖要求
 1. **安全回归测试（`tests/test_security_regressions.py`）**：
@@ -371,7 +373,7 @@
    - `/api/health` 扩展字段、`/api/config/blocked-companies` CRUD、`/api/workbench/stream` SSE 事件、`/api/history` 分页与 `sender` 枚举、`/api/jobs` 薪资与 HR 活跃度数值筛选排序。
 4. **前端单元与 E2E 测试**：
    - 覆盖 `apiClient` CSRF Token 注入、4 个页面核心交互、`ConfirmDialog`/`Toast` 替代原生弹窗、屏蔽公司调用新端点、暗黑模式切换无异常；
-   - `e2e/` 提供面向合成 Mock 后端的 4 页面关键路径冒烟脚本。
+   - `tests/e2e` 在真实的 Chrome 里打开 4 个页面，核对内容并检查脚本错误。
 
 ---
 

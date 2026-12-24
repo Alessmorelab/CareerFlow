@@ -1,43 +1,28 @@
-# macOS one-click launcher
+# macOS 启动器
 
-CareerFlow includes optional shell helpers for macOS users who want a double-click entry that opens the dedicated Chrome profile and the local workbench together. It mirrors the Windows launcher in `scripts/windows/`.
+双击桌面图标，就能在后台启动工作台并打开专用的 Chrome 窗口。
 
-## Install
+## 创建桌面图标
 
-Install CareerFlow first (see the macOS install section of [QUICKSTART.md](QUICKSTART.md) — a virtual environment is required due to PEP 668):
-
-```bash
-cd CareerFlow
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-```
-
-From the repository root, either run:
+先[安装 CareerFlow](QUICKSTART.md#2-安装)，再双击 `scripts/macos/install_launcher.command`，或在终端运行：
 
 ```bash
 ./scripts/macos/install_launcher.command
 ```
 
-or double-click `scripts/macos/install_launcher.command` in Finder. This creates a `CareerFlow.command` file on the current user's Desktop. The launcher uses repository-relative paths and does not store API keys, passwords, or recruitment-platform credentials.
+桌面上会出现 `CareerFlow.command`。它只记录项目的位置，不保存任何密钥或密码；移动项目文件夹后需要重新创建。
 
-If the repository was downloaded from the internet rather than cloned with git, macOS quarantine may block the scripts on first run. The installer clears the quarantine flag for its own launcher pair; if Gatekeeper still refuses, run `xattr -d com.apple.quarantine scripts/macos/start_careerflow.sh` once from the repository root.
+如果源码是从浏览器下载的压缩包，macOS 第一次可能会拦截。安装脚本会解除它自己这两个文件的限制；仍被拦截时，在项目目录运行一次 `xattr -d com.apple.quarantine scripts/macos/*`。
 
-## Use
+## 使用
 
-Double-click `CareerFlow.command` on the Desktop. A Terminal window will open and the launcher will:
+双击后，终端窗口会显示启动结果，随后可以关掉。工作台会继续在后台运行，要停止就运行 `.venv/bin/careerflow stop`。请在打开的专用窗口里手动登录招聘平台；启动器不会代你登录，也不会开始投递。
 
-1. Open a dedicated Chrome profile (`~/.careerflow-chrome`) with `--remote-debugging-port=9222` and navigate to BOSS直聘. Chrome 136+ ignores the debugging port on the default profile, which is why the dedicated `--user-data-dir` is mandatory.
-2. Start the local CareerFlow Browser Runtime and run the connection check.
-3. Start the local workbench at `http://127.0.0.1:8686` and open it in the same dedicated Chrome profile.
-
-Log in manually in the dedicated Chrome profile when required. The launcher does not submit applications or bypass the project's manual confirmation safeguards.
-
-## Options
+## 参数
 
 ```bash
-./scripts/macos/start_careerflow.sh --skip-chrome        # reuse an already-running debug Chrome
-./scripts/macos/start_careerflow.sh --python-path <path> # force a specific interpreter (e.g. a venv python)
+./scripts/macos/start_careerflow.sh --skip-chrome          # 不打开专用 Chrome
+./scripts/macos/start_careerflow.sh --python-path 路径      # 指定 Python
 ```
 
-Set `BOSS_HUNTER_CHROME` to point at a non-standard Chrome app path. Closing the Terminal window does not stop the workbench or the Chrome instance; quit them manually when you are done.
+默认使用项目的 `.venv`，没有时才用 PATH 里的 `careerflow`。Chrome 装在别处时，用环境变量 `CAREERFLOW_CHROME` 指定它的完整路径。

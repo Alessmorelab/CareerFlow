@@ -1,42 +1,26 @@
-# Windows one-click launcher
+# Windows 启动器
 
-CareerFlow includes optional PowerShell helpers for Windows users who want a desktop shortcut that opens the dedicated Chrome profile and the local workbench together.
+双击桌面图标，就能在后台启动工作台并打开专用的 Chrome 窗口。
 
-## Install
+## 创建桌面图标
 
-Install CareerFlow first:
-
-```powershell
-pip install -e .
-```
-
-From the repository root, run:
+`scripts\install.ps1` 安装时已经创建。误删或移动项目文件夹后，在项目目录重新创建：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\windows\install_desktop_shortcut.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\install_desktop_shortcut.ps1
 ```
 
-This creates a `CareerFlow.lnk` shortcut on the current user's desktop. The shortcut uses repository-relative paths and does not store API keys, passwords, or recruitment-platform credentials.
+图标只记录项目的位置，不保存任何密钥或密码。
 
-During normal use, the shortcut keeps the PowerShell launcher and local web process hidden in the background, so no terminal window needs to remain open. Running the launcher script directly still shows diagnostics.
+## 使用
 
-## Use
+双击后不会出现命令行窗口；启动失败时会弹出对话框说明原因。工作台会一直在后台运行，要停止就运行 `.\.venv\Scripts\careerflow.exe stop`。请在打开的专用窗口里手动登录招聘平台；启动器不会代你登录，也不会开始投递。
 
-Double-click the shortcut. It will:
-
-1. Open a dedicated Chrome profile with remote debugging enabled and navigate to BOSS直聘.
-2. Start the local CareerFlow Browser Runtime and run the connection check.
-3. Start the local workbench at `http://127.0.0.1:8686`.
-
-Log in manually in the dedicated Chrome profile when required. The launcher does not submit applications or bypass the project's manual confirmation safeguards.
-
-## Options
+## 参数
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\windows\start_careerflow.ps1 -SkipChrome
-powershell -ExecutionPolicy Bypass -File .\scripts\windows\start_careerflow.ps1 -PythonPath C:\path\to\python.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_careerflow.ps1 -SkipChrome
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_careerflow.ps1 -PythonPath C:\path\to\python.exe
 ```
 
-`-SkipChrome` reuses an already-running debug Chrome instance. `-PythonPath` forces a specific interpreter, for example a virtual environment Python.
-
-Without `-PythonPath`, the launcher resolves the interpreter the same way the macOS launcher does: the `careerflow` command on `PATH` first, then the repository virtual environment (`.venv\Scripts\python.exe`), then `py`/`python` on `PATH`. The repository venv is the one that matters for a checkout installed with `pip install -e .`, because such a project is only importable there.
+默认使用项目的 `.venv`，没有时才用 PATH 里的 `careerflow`。Chrome 装在别处时，用环境变量 `CAREERFLOW_CHROME` 指定它的完整路径。

@@ -25,7 +25,8 @@
 - **按简历打分**：从核心职责、可迁移经验、硬性要求等五个方面给分，每一项都写明依据和缺口。
 - **写招呼语**：根据岗位和你的经历起草，你可以修改、重新生成或放弃。
 - **低频投递**：确认后在设定的时间段内一条条发送，有随机间隔和每日上限。
-- **跟进回复**：HR 提问时起草回复，HR 要简历时按岗位生成定制简历 PDF。
+- **跟进回复**：HR 提问时起草回复，HR 要简历时提醒你。
+- **微调简历**：以你上传的简历为底稿，AI 只对个别句子提建议，由你逐条采纳、修改或拒绝；上传的是 Word 就能保留原排版导出。
 
 ## 界面
 
@@ -35,40 +36,47 @@
 | **沟通与监测** | **系统配置** |
 | ![沟通与监测](docs/images/outreach.png) | ![系统配置](docs/images/settings.png) |
 
+**微调简历**：绿色是 AI 建议的改动，每一条由你决定。
+
+![微调简历](docs/images/resume.png)
+
 支持浅色、深色和跟随系统。界面按桌面浏览器设计，没有手机版。
 
 ## 快速开始
 
 **需要准备**：Python 3.10+、Node.js 22+、Google Chrome，以及一个 AI 服务的 API Key（Anthropic、DeepSeek、豆包，或其他 OpenAI 兼容接口）。
 
+**macOS / Linux**
+
 ```bash
 git clone https://github.com/Alessmorelab/CareerFlow.git
 cd CareerFlow
-
-# 1. 构建前端（必须先于安装 Python 包）
-npm --prefix src/careerflow/web/frontend ci
-npm --prefix src/careerflow/web/frontend run build
-
-# 2. 安装
-python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e .
+./scripts/install.sh              # 检查环境、构建界面、安装依赖，可以重复运行
+.venv/bin/careerflow start        # 在后台启动，并打开专用的 Chrome 窗口
 ```
 
-**启动**：用一键启动器，它会打开专用的 Chrome 窗口和工作台。
+**Windows**（PowerShell）
 
-| 系统 | 启动 | 创建桌面入口 |
-|---|---|---|
-| macOS | `./scripts/macos/start_careerflow.sh` | `scripts/macos/install_launcher.command` |
-| Windows | `.\scripts\windows\start_careerflow.ps1` | `scripts\windows\install_desktop_shortcut.ps1` |
+```powershell
+git clone https://github.com/Alessmorelab/CareerFlow.git
+cd CareerFlow
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1   # 会在桌面放一个启动图标
+.\.venv\Scripts\careerflow.exe start
+```
 
-**第一次使用**：
+以后启动可以双击桌面图标（macOS 先运行一次 `scripts/macos/install_launcher.command`）。停止用 `careerflow stop`，关掉浏览器页面不会停止它。
 
-1. 在专用 Chrome 窗口里手动登录招聘平台。CareerFlow 不会代你登录，也不保存平台密码。
-2. 打开 <http://127.0.0.1:8686>，在“系统配置”里上传简历、填写关键词和城市、接上 AI 服务。
-3. 回到工作台点“检查运行环境”，通过后点“运行全流程”，或先试“单独采集”。
+**第一次使用**：工作台首页有一份五步清单，做完一步会自动打勾：
 
-想自己启动 Chrome、使用 Linux，或遇到报错，见[完整上手指南](docs/QUICKSTART.md)。
+1. 上传简历。
+2. 填写想找的岗位和城市。
+3. 接上 AI 服务。
+4. 打开专用浏览器。
+5. 在专用浏览器里手动登录招聘平台。CareerFlow 不会代你登录，也不保存平台密码。
+
+然后点“运行全流程”，或先用“单独采集”试一次。
+
+更新、卸载、换电脑，或遇到报错，见[完整上手指南](docs/QUICKSTART.md)。
 
 ## 平台支持
 
@@ -99,7 +107,7 @@ flowchart LR
     K --> L[读取投递进度]
     F --> H[监测回复]
     H -- HR 提问 --> I[起草回复<br/>你点「确认发送」]
-    H -- HR 要简历 --> J[生成定制简历<br/>你下载后发送]
+    H -- HR 要简历 --> J[提醒你<br/>微调简历后手动发送]
 ```
 
 **默认设置下，没有你的确认，什么都不会发出去。** 有两个开关会改变这一点。它们默认关闭，打开后不再逐条确认：
@@ -110,10 +118,10 @@ flowchart LR
 ## 你的数据去了哪里
 
 - **留在本机**：岗位、沟通记录、简历文件和 API Key。工作台只监听 `127.0.0.1`，CareerFlow 没有自己的服务器，也不需要注册账号。
-- **发给你选的 AI 服务**：评分、招呼语和定制简历会发送简历正文和岗位信息；回复建议会发送最近的 HR 对话和简历开头部分。
+- **发给你选的 AI 服务**：评分和招呼语会发送简历正文和岗位信息；微调简历发送同样的内容，但去掉姓名和联系方式所在的行；回复建议会发送最近的 HR 对话和简历开头部分。
 - **发给招聘平台**：你确认发送的招呼语和回复，以及你开启自动发送后产生的消息。
 
-简历里的姓名、电话和邮箱**不会自动去掉**，介意的话请先从上传的简历里删除。也可以接本机运行的 OpenAI 兼容模型，这样内容不会离开你的电脑。每一步发送的内容见[常见问题](docs/FAQ.md#我的简历和数据会发到哪里)。
+除微调简历外，简历里的姓名、电话和邮箱**不会自动去掉**，介意的话请先从上传的简历里删除。也可以接本机运行的 OpenAI 兼容模型，这样内容不会离开你的电脑。每一步发送的内容见[常见问题](docs/FAQ.md#我的简历和数据会发到哪里)。
 
 <details>
 <summary><b>安全设计</b></summary>
@@ -134,9 +142,11 @@ flowchart LR
 不用界面也能完成整个流程：
 
 ```bash
+careerflow start       # 在后台启动工作台，并打开专用 Chrome
+careerflow stop        # 停止工作台
+careerflow backup      # 把岗位、设置和简历备份成一个文件
 careerflow connect     # 检查 Chrome 连接
 careerflow ai-status   # 检查 AI 服务（不显示密钥）
-careerflow web         # 启动工作台
 careerflow run         # 采集 → 评分 → 确认 → 招呼语 → 发送
 careerflow monitor     # 监测 HR 回复
 careerflow status      # 查看投递统计
@@ -214,22 +224,11 @@ stateDiagram-v2
 
 </details>
 
-提交前请运行与 [CI](.github/workflows/ci.yml) 相同的检查：
+怎么搭环境、跑测试和提交改动，见[参与开发](CONTRIBUTING.md)。每次提交都会在 [CI](.github/workflows/ci.yml) 里检查：
 
-```bash
-# 前端
-cd src/careerflow/web/frontend
-npm ci && npx tsc --noEmit && npm test && npm run build
-cd -
-
-# 后端
-pip install pytest ruff
-ruff check src tests
-pytest
-
-# 浏览器代理
-node --test tests/browser/*.test.mjs
-```
+- Python 3.10 到 3.13 的全部测试，以及最新依赖版本下的测试；
+- 在真实的 Chrome 里，对着本机的假招聘网站和假 AI 服务走完“采集、评分、确认、发送、回复、导出简历”；
+- 在 macOS、Windows 和 Linux 上照安装说明装一遍，再启动和停止。
 
 改前端时，在 `src/careerflow/web/frontend` 下运行 `npm run dev` 可以热更新，请求会转发到本地后端 `127.0.0.1:8686`。
 
@@ -241,6 +240,7 @@ node --test tests/browser/*.test.mjs
 | [配置说明](docs/CONFIGURATION.md) | [本地 Agent API](docs/AGENT_API.md) |
 | [命令行手册](docs/CLI.md) | [评分依据接口](docs/score-trace-api.md) |
 | [常见问题](docs/FAQ.md) | [招呼语审阅](docs/greeting-review.md) |
+| [更新记录](CHANGELOG.md) · [报告安全问题](SECURITY.md) | [参与开发](CONTRIBUTING.md) |
 | [macOS 启动器](docs/macos-launcher.md) · [Windows 启动器](docs/windows-launcher.md) | [外包识别](docs/outsourcing.md) |
 
 ## 许可与致谢

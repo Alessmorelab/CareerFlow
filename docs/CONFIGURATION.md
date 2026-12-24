@@ -12,7 +12,7 @@
 | `search` | `keywords`, `cities`, `max_pages` | 默认搜索策略 |
 | `platforms` | `boss`, `zhilian`, `51job`, `liepin`, `shixiseng` | 各平台开关与独立搜索条件 |
 | `collection` | `daily_search_page_limit`, `risk_pause_*` | 采集额度与风险暂停策略 |
-| `scoring` | `threshold`, `max_candidates` | 评分阈值与候选数量。原始分达标、只因硬性要求缺少证据被压到阈值以下的岗位，会列在工作台的「高分但被压分」，由你决定 |
+| `scoring` | `threshold` | 评分阈值。原始分达标、只因硬性要求缺少证据被压到阈值以下的岗位，会列在工作台的「高分但被压分」，由你决定 |
 | `throttle` | `daily_limit`, `interval_min/max`, `send_windows`, `day_off_probability` | 低频发送策略，见下文 |
 | `ai` | `service`, `provider`, `model`, `base_url` | AI 服务与接口；凭据由本地面板单独保存 |
 | `monitor` | `interval`, `auto_reply_hr_questions`, `max_conversations_per_cycle` | 回复监听设置；自动回复默认关闭 |

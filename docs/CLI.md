@@ -4,7 +4,10 @@
 
 | 命令 | 用途 |
 |---|---|
-| `careerflow web` | 打开本地配置面板和工作台 |
+| `careerflow start` | 在后台启动工作台，并打开专用 Chrome |
+| `careerflow stop` | 停止工作台；有任务在运行时会拒绝 |
+| `careerflow backup` | 把岗位、设置和简历备份成一个文件 |
+| `careerflow restore 文件` | 用备份替换现有数据 |
 | `careerflow connect` | 检查 Browser Runtime 与 Chrome 连接 |
 | `careerflow ai-status` | 安全检查 AI 服务连接，不显示完整 Key |
 | `careerflow run` | 运行完整流程 |
@@ -39,14 +42,33 @@ careerflow monitor --interval 20   # 指定检查间隔，单位为分钟
 careerflow resume --job-id JOB_ID
 ```
 
-该命令为指定岗位生成定制简历 PDF。简历请求仍应由用户检查后手动处理。
+该命令由 AI 为指定岗位整份生成定制简历 PDF。想逐句决定改什么，请用工作台岗位详情里的“微调简历”。简历请求仍应由用户检查后手动处理。
 
-## Web 面板参数
+## 启动和停止工作台
 
 ```bash
-careerflow web --port 8686
-careerflow web --no-open
+careerflow start                  # 后台启动，打开专用 Chrome
+careerflow start --skip-chrome    # 不打开专用 Chrome，用默认浏览器显示工作台
+careerflow start --no-open        # 只在后台启动，不打开任何窗口
+careerflow start --port 8700      # 换一个端口；停止时也要写 --port 8700
+careerflow stop
 ```
+
+`careerflow web` 在当前终端里运行工作台，按 `Ctrl+C` 停止，适合开发和排错；它也支持 `--port` 和 `--no-open`。
+
+## 备份和恢复
+
+```bash
+careerflow backup                 # 存到 data/backups/
+careerflow backup ~/Desktop       # 存到指定的文件夹或文件
+careerflow restore 备份文件.zip    # 先运行 careerflow stop；加 --yes 不再询问
+```
+
+备份不含 API Key。恢复前，现有数据会先移到 `data/backups/`。
+
+## 数据放在哪里
+
+在源码目录里安装时，配置和数据就在这个目录（`config.yaml` 和 `data/`）。用发布的安装包安装时在 `~/.careerflow`。可以用环境变量 `CAREERFLOW_HOME` 换成别的文件夹，或用 `careerflow --config 路径` 指定配置文件，数据会放在它旁边。
 
 如需查看当前版本的完整参数，以本地帮助为准：
 
