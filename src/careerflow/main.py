@@ -357,7 +357,7 @@ def _start_in_background(config_path: Path, data_dir: Path, port: int) -> None:
             command, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, cwd=data_dir.parent,
             env={**os.environ, "PYTHONUTF8": "1"}, **options,
         )
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if workbench_status(port):
             return

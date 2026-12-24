@@ -1,13 +1,16 @@
 """CareerFlow Bottle application factory and loopback server entry point."""
 
+import faulthandler
 import logging
 import os
 import secrets
+import signal
+import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
-from socketserver import ThreadingMixIn
-from threading import BoundedSemaphore, Lock, RLock, Thread
+from socketserver import TCPServer, ThreadingMixIn
+from threading import BoundedSemaphore, Lock, RLock, Thread, current_thread, main_thread
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer, make_server
 
 from careerflow import __version__
@@ -53,6 +56,42 @@ class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
     # Windows would let a second workbench take over a port that is already in use.
     allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        # The standard version also asks for this computer's network name. Nothing here needs it,
+        # and on a Mac without a configured host name the answer can take half a minute.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+        self.setup_environ()
+
+
+@contextmanager
+def _explained_when_slow(seconds=15):
+    """Write where the program is to its output when a step takes longer than this."""
+    try:
+        faulthandler.dump_traceback_later(seconds, file=sys.stderr)
+    except (AttributeError, OSError, RuntimeError, ValueError):
+        pass  # no usable output, for example without a console
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+@contextmanager
+def _terminate_like_ctrl_c():
+    """When the system stops the program, end normally, so that its helper process ends too."""
+    def interrupt(_signum, _frame):
+        raise KeyboardInterrupt
+
+    if current_thread() is not main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, interrupt)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 class EventStreamHandler(ServerHandler):
@@ -214,16 +253,18 @@ def run_server(host="127.0.0.1", port=8686, open_browser=True, *, application=ap
             "`npm ci && npm run build`（或安装官方发布的 wheel）后重试。"
         )
     try:
-        httpd = make_server(
-            host, port, application, server_class=ThreadingWSGIServer, handler_class=LocalRequestHandler,
-        )
+        with _explained_when_slow():
+            httpd = make_server(
+                host, port, application, server_class=ThreadingWSGIServer, handler_class=LocalRequestHandler,
+            )
     except OSError as exc:
         raise SystemExit(
             f"端口 {port} 正被其他程序占用，工作台没有启动。请关闭那个程序，或换一个端口：careerflow web --port {port + 1}"
         ) from exc
     configure_logging(service.data_dir)
     logger.info("Workbench %s started on port %s", __version__, port)
-    service.initialize()
+    with _explained_when_slow():
+        service.initialize()
     from careerflow.collection_session_store import list_sessions
     for session in list_sessions(service.db_path, active_only=True):
         if service.task_runner.status()["active"]:
@@ -245,7 +286,8 @@ def run_server(host="127.0.0.1", port=8686, open_browser=True, *, application=ap
 
     service.shutdown = httpd.shutdown
     try:
-        httpd.serve_forever()
+        with _terminate_like_ctrl_c():
+            httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:

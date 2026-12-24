@@ -7,6 +7,7 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
 GREETING = "您好，我做过两个 Python 后端项目，负责接口开发和数据库设计，和岗位要求比较接近，方便的话想进一步了解团队目前的工作内容。"
@@ -22,6 +23,11 @@ JD = "岗位职责：使用 Python 开发后端接口，维护数据库。任职
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        # Without the lookup of this computer's name, which is slow on some Macs.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def __enter__(self):
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)

@@ -3,10 +3,12 @@
 import logging
 import os
 import re
+import signal
 import socket
 import sqlite3
 import subprocess
 import sys
+import time
 import zipfile
 from contextlib import closing
 from io import BytesIO
@@ -189,7 +191,7 @@ def test_start_runs_in_the_background_and_stop_ends_it(tmp_path):
            "CAREERFLOW_FRONTEND": str(frontend), "PYTHONUTF8": "1"}
 
     def run(*args):
-        return subprocess.run([*base, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        return subprocess.run([*base, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
 
     with patch.object(main.click, "launch") as window, patch.object(chrome, "launch") as dedicated:
         started = CliRunner(env=env).invoke(main.cli, ["--config", str(config), "start", "--no-open", "--port", port])
@@ -208,6 +210,43 @@ def test_start_runs_in_the_background_and_stop_ends_it(tmp_path):
     assert server.workbench_status(int(port)) is None
     assert "started on port" in log_path(tmp_path / "data").read_text(encoding="utf-8")
     assert "没有在运行" in run("stop", "--port", port).stdout
+
+
+def test_starting_does_not_wait_for_the_name_of_this_computer(web):
+    """On a Mac without a configured host name that lookup takes half a minute."""
+    with patch.object(socket, "getfqdn", side_effect=AssertionError("looked up the network name")):
+        httpd = server.make_server(
+            "127.0.0.1", 0, web.app, server_class=server.ThreadingWSGIServer, handler_class=server.LocalRequestHandler,
+        )
+    httpd.server_close()
+    assert httpd.base_environ["SERVER_NAME"] == "127.0.0.1"
+
+
+def test_a_start_that_hangs_says_where(tmp_path):
+    output = subprocess.run(
+        [sys.executable, "-c", "import time\nfrom careerflow.web import server\n"
+         "def stuck_here(): time.sleep(1)\nwith server._explained_when_slow(0.2): stuck_here()\nprint('done')"],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])},
+        cwd=tmp_path, capture_output=True, text=True, timeout=60,
+    )
+    assert "stuck_here" in output.stderr and output.stdout.strip() == "done"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows ends a program without telling it")
+def test_being_terminated_ends_like_ctrl_c(web):
+    web.frontend_dir.mkdir(exist_ok=True)
+    (web.frontend_dir / "index.html").touch()
+
+    def terminated(_httpd):
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(5)
+        raise AssertionError("still running")
+
+    before = signal.getsignal(signal.SIGTERM)
+    with patch.object(server.ThreadingWSGIServer, "serve_forever", terminated):
+        server.run_server(port=0, open_browser=False, application=web.app)
+    assert signal.getsignal(signal.SIGTERM) is before
+    assert "Workbench stopped" in log_path(web.data_dir).read_text(encoding="utf-8")
 
 
 def test_port_used_by_another_program_is_explained(web):

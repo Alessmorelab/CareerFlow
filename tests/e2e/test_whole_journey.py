@@ -160,9 +160,10 @@ def world(tmp_path):
             wait_for(lambda: "/" in boss.visited, "Chrome to open the stand-in site", 30)
             started = subprocess.run(
                 [*command, "start", "--no-open", "--port", str(web_port)],
-                env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+                env=env, capture_output=True, text=True, encoding="utf-8", timeout=90,
             )
-            assert started.returncode == 0, started.stdout + started.stderr
+            startup = config.parent / "data/logs/startup.log"
+            assert started.returncode == 0, started.stderr + startup.read_text(encoding="utf-8")
             yield Workbench(web_port), boss, ai, config
             stopped = subprocess.run(
                 [*command, "stop", "--port", str(web_port)],
