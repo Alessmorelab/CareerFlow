@@ -40,6 +40,39 @@ ZHILIAN_PAGE_STATE_SCRIPT = """
 """
 
 
+BOSS_PAGE_STATE_SCRIPT = r"""
+(() => {
+  const path = location.pathname;
+  if (/^\/web\/user\/safe|security-check|\/web\/common\/(403|error)/.test(path)) return JSON.stringify({status: 'blocked'});
+  if (path.startsWith('/web/user')) return JSON.stringify({status: 'login_required'});
+  const visible = (el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+  const account = Array.from(document.querySelectorAll('.nav-figure, [ka="header-username"]')).some(visible);
+  const signIn = Array.from(document.querySelectorAll('a, button'))
+    .some((el) => /^(登录|登录\/注册|注册\/登录)$/.test((el.innerText || '').replace(/\s+/g, '')) && visible(el));
+  return JSON.stringify({status: account ? 'ready' : signIn ? 'login_required' : 'unknown'});
+})()
+"""
+
+
+def _read_page_state(target_id: str, script: str) -> dict[str, str] | None:
+    raw = evaluate(target_id, script, timeout=5)
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return {str(key): str(value) for key, value in raw.items()} if isinstance(raw, dict) else None
+
+
+def inspect_boss_page(target: dict[str, Any] | None) -> dict[str, str]:
+    """Tell whether an open BOSS tab is signed in, from its navigation bar only."""
+    target_id = str((target or {}).get("targetId") or (target or {}).get("id") or "").strip()
+    try:
+        return (target_id and _read_page_state(target_id, BOSS_PAGE_STATE_SCRIPT)) or {"status": "unknown"}
+    except Exception:
+        return {"status": "unknown"}
+
+
 def inspect_zhilian_page(target: dict[str, Any] | None) -> dict[str, str]:
     """Inspect only the visible DOM state of an existing Zhilian tab."""
     if not isinstance(target, dict):
@@ -48,20 +81,10 @@ def inspect_zhilian_page(target: dict[str, Any] | None) -> dict[str, str]:
     if not target_id:
         return {"status": "unknown", "message": "智联页面缺少可检查的标签页标识"}
     try:
-        raw = evaluate(target_id, ZHILIAN_PAGE_STATE_SCRIPT, timeout=5)
+        state = _read_page_state(target_id, ZHILIAN_PAGE_STATE_SCRIPT)
     except Exception:
         return {"status": "unknown", "message": "智联页面状态检查失败，请重新检查浏览器连接"}
-
-    if isinstance(raw, dict):
-        return {str(key): str(value) for key, value in raw.items()}
-    if isinstance(raw, str):
-        try:
-            payload = json.loads(raw)
-        except (TypeError, ValueError):
-            payload = None
-        if isinstance(payload, dict):
-            return {str(key): str(value) for key, value in payload.items()}
-    return {"status": "unknown", "message": "智联页面状态检查未返回有效结果"}
+    return state or {"status": "unknown", "message": "智联页面状态检查未返回有效结果"}
 
 
 def run_browser_diagnostics(config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -81,6 +104,7 @@ def run_browser_diagnostics(config: dict[str, Any] | None = None) -> dict[str, A
     boss_tab = find_boss_tab() if targets_ready else None
     zhilian_tab = find_zhilian_tab() if targets_ready else None
     zhilian_page = inspect_zhilian_page(zhilian_tab) if targets_ready and zhilian_tab else None
+    boss_page = inspect_boss_page(boss_tab) if boss_tab else None
     browser_product, browser_name = _browser_identity(health)
 
     errors: list[str] = []
@@ -100,6 +124,7 @@ def run_browser_diagnostics(config: dict[str, Any] | None = None) -> dict[str, A
         "chrome": isinstance(targets, list),
         "targets": targets or [],
         "boss_tab": boss_tab,
+        "boss_page": boss_page,
         "zhilian_tab": zhilian_tab,
         "zhilian_page": zhilian_page,
         "errors": errors,
@@ -146,7 +171,7 @@ def print_browser_diagnostics(config: dict[str, Any] | None = None, console: Con
         out.print(f"[green]✓[/green] Node.js 可用: {node.get('version') or 'unknown'}")
     else:
         out.print("[red]✗[/red] Node.js 不可用")
-        out.print("  CareerFlow 内置浏览器运行时需要 Node.js。请安装 Node.js 22+ 后重试。")
+        out.print("  请从 https://nodejs.org 安装 Node.js 22 或更新版本后重试。")
 
     if result["runtime"]:
         out.print(f"[green]✓[/green] CareerFlow CDP Runtime 已启动: {result['runtime_url']}")
@@ -160,13 +185,10 @@ def print_browser_diagnostics(config: dict[str, Any] | None = None, console: Con
     elif any("non-CareerFlow" in error for error in result["errors"]):
         out.print("[yellow]![/yellow] 暂未检测 Chrome：Browser Runtime 端口被占用，无法启动内置 Runtime。")
     elif result["runtime"]:
-        out.print("[red]✗[/red] 浏览器运行组件已运行，但未连接到开启远程调试的 Chrome。")
-        out.print("  请打开调试版 Chrome（访问 chrome://inspect/#remote-debugging 并勾选 Allow remote debugging），并登录对应平台。")
-        out.print("  或使用: chrome.exe --remote-debugging-port=9222")
+        out.print("[red]✗[/red] 浏览器运行组件已运行，但还没有连接到 CareerFlow 专用的 Chrome。")
+        out.print("  运行 careerflow start 会打开它，请在里面登录招聘平台。")
     else:
-        out.print("[red]✗[/red] 未发现 Chrome 调试端口。")
-        out.print("  请打开 Chrome，访问 chrome://inspect/#remote-debugging，勾选 Allow remote debugging。")
-        out.print("  或使用: chrome.exe --remote-debugging-port=9222")
+        out.print("[red]✗[/red] 浏览器运行组件没有启动，无法检测 Chrome。")
 
     if result["boss_tab"]:
         out.print(f"[green]✓[/green] 发现 BOSS直聘 页面: {result['boss_tab'].get('title', '')}")

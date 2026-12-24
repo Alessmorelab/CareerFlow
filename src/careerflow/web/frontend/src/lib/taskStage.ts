@@ -1,3 +1,4 @@
+import { reasonLabel } from '@/lib/reasons'
 import type { TaskStage, WorkbenchTask } from '@/types/careerflow'
 
 export const TASK_STAGE_ORDER: TaskStage[] = [
@@ -100,7 +101,7 @@ export function getStructuredTaskProgress(task: WorkbenchTask | null | undefined
 
   if (progress?.session) {
     const phase = SESSION_PHASE_LABELS[progress.session.phase] || progress.session.phase
-    const label = `第 ${progress.session.round} 轮 · ${phase}${progress.session.reason_code ? ` · ${progress.session.reason_code}` : ''}`
+    const label = `第 ${progress.session.round} 轮 · ${phase}${progress.session.reason_code ? ` · ${reasonLabel(progress.session.reason_code)}` : ''}`
     return { stage, stageLabel, current, total, percent, label }
   }
 
@@ -144,7 +145,8 @@ export function taskStopReasonLabel(reason?: string | null): string {
   if (reason === 'outside_window') return '当前不在发送时间窗口内，没投出去的岗位仍保留在工作台。'
   if (reason === 'day_off') return '今天抽中了随机休息日，全天不发送，没投出去的岗位仍保留在工作台。想今天继续发送，请把“随机休息概率”改为 0。'
   if (reason === 'stopped') return '任务已按要求停止，尚未处理的岗位仍保留在队列中。'
-  return reason
+  if (reason === 'login_required') return '招聘平台没有登录，没投出去的岗位仍保留在工作台。请在 CareerFlow 专用的 Chrome 窗口里登录后再投递。'
+  return reasonLabel(reason)
 }
 
 export function taskErrorFeedback(error: string) {
@@ -170,7 +172,7 @@ export function taskErrorFeedback(error: string) {
   ) {
     return {
       title: 'Chrome 远程调试连接中断',
-      detail: '请确认本地 Chrome 已开启远程调试端口，再点击上方“全流程预检”。',
+      detail: '请点“打开专用浏览器”重新连接，再点“检查运行环境”。',
     }
   }
   if (normalized.includes('zhipin') || normalized.includes('登录') || normalized.includes('login')) {

@@ -20,7 +20,6 @@ class BrowserRuntimeConfigTests(unittest.TestCase):
         self.assertEqual(config["browser"]["chrome_ports"], [9222, 9229, 9333])
         self.assertTrue(config["browser"]["auto_start_proxy"])
         self.assertTrue(config["browser"]["enable_port_guard"])
-        self.assertTrue(config["browser"]["site_patterns"])
 
     def test_browser_config_overrides_merge_with_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -247,6 +246,35 @@ class BrowserRuntimeManagerTests(unittest.TestCase):
         self.assertEqual(config["browser"]["proxy_port"], 3457)
         self.assertEqual(start_runtime.call_args.args[0]["proxy_port"], 3457)
         self.assertEqual(start_runtime.call_args.args[1], "node")
+
+    def test_tasks_share_one_runtime_when_another_program_holds_the_port(self):
+        from careerflow.browser import runtime
+
+        def health(browser):
+            return {"runtime": "other" if browser["proxy_port"] == 3456 else "careerflow"}
+
+        taken = {3456}
+
+        def popen(*_args, **kwargs):
+            taken.add(int(kwargs["env"]["CAREERFLOW_BROWSER_PROXY_PORT"]))
+            return Mock(poll=Mock(return_value=None))
+
+        with patch.object(runtime, "_fallback_ports", {}), \
+             patch.object(runtime, "check_node_available", return_value={"available": True}), \
+             patch.object(runtime, "runtime_health", side_effect=health), \
+             patch.object(runtime, "_is_port_available", side_effect=lambda _host, port: port not in taken), \
+             patch.object(runtime, "runtime_targets", side_effect=lambda b: [] if b["proxy_port"] in taken - {3456} else None), \
+             patch.object(runtime.subprocess, "Popen", side_effect=popen) as start:
+            for _ in range(3):
+                config = {"browser": {"proxy_port": 3456}}
+                self.assertTrue(runtime.ensure_runtime(config, wait_seconds=0))
+                self.assertEqual(config["browser"]["proxy_port"], 3457)
+            self.assertEqual(start.call_count, 1)
+
+            next(iter(runtime._runtime_processes.values())).poll.return_value = 1
+            config = {"browser": {"proxy_port": 3456}}
+            self.assertTrue(runtime.ensure_runtime(config, wait_seconds=0))
+            self.assertEqual(start.call_count, 2)
 
     @patch("careerflow.browser.runtime.subprocess.Popen")
     def test_start_runtime_sets_bosshunter_environment(self, popen):

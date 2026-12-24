@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import math
 import re
 from collections import Counter
@@ -19,9 +20,12 @@ from careerflow.browser import close_tab, evaluate, new_tab, print_pdf, screensh
 from careerflow.cancellation import OperationCancelled, run_cancellable, stop_requested
 from careerflow.config import DEFAULT_SCORE_THRESHOLD
 from careerflow.db import PASSED_THRESHOLD_SQL, configured_db_path, get_db
+from careerflow.employment import RECRUITMENT_LABELS
 from careerflow.redaction import redact_sensitive, sensitive_values
+from careerflow.text_layer import make_searchable
 from careerflow.web.resume_paths import configured_resume_file, resume_file
 
+logger = logging.getLogger(__name__)
 console = Console()
 
 RESUME_COMPLETION_MARKER = "<!-- CAREERFLOW_RESUME_DONE -->"
@@ -688,7 +692,10 @@ def _resume_html(markdown_text: str, *, image_mode: bool = False) -> str:
     # markdown2 treats a CJK colon at the closing emphasis boundary as literal
     # Markdown. Keep the visible text, placing punctuation outside the emphasis.
     markdown_text = re.sub(r"\*\*([^*\n]+?)([：:])\*\*", r"**\1**\2", markdown_text)
-    html_body = markdown2.markdown(markdown_text, extras=["tables", "fenced-code-blocks"], safe_mode="escape")
+    # code-friendly: "_" belongs to names such as request_version and is never emphasis.
+    html_body = markdown2.markdown(
+        markdown_text, extras=["tables", "fenced-code-blocks", "code-friendly"], safe_mode="escape"
+    )
     # Separate contact lines that Markdown otherwise folds into one paragraph.
     def masthead(match):
         contacts = re.sub(r"(?<!>)\n(?=\S)", "<br>\n", match[2].strip())
@@ -972,6 +979,10 @@ def _render_pdf_via_cdp(html_content: str, output_path: Path) -> bool:
                         output_path.parent.mkdir(parents=True, exist_ok=True)
                         output_path.unlink(missing_ok=True)
                         if print_pdf(target_id, output_path) and output_path.is_file() and output_path.stat().st_size > 0:
+                            try:
+                                make_searchable(output_path)
+                            except Exception:  # noqa: BLE001 - The PDF itself is fine, only its text layer stays as printed.
+                                logger.warning("Could not correct the text layer of a resume PDF", exc_info=True)
                             return True
             finally:
                 if target_id:
@@ -1110,7 +1121,7 @@ def _build_resume_prompt(job: dict, resume_text: str, resume_max_pages: int) -> 
         company=prompt_company,
         salary=job["salary"] or "面议",
         education=job.get("education", "") or "未识别",
-        recruitment_type={"campus": "校招", "experienced": "社招"}.get(
+        recruitment_type=RECRUITMENT_LABELS.get(
             job.get("recruitment_type", ""), "未识别"
         ),
         jd=job.get("jd") or "无详细描述",

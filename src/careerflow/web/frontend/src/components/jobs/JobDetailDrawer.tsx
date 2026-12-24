@@ -7,13 +7,12 @@ import {
   ExternalLink,
   Loader2,
   Pencil,
-  RefreshCw,
-  Sparkles,
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { OutsourcingBadge } from '@/components/jobs/OutsourcingBadge'
+import { ResumeTuner } from '@/components/resume/ResumeTuner'
 import { InterviewPreparation } from '@/components/jobs/InterviewPreparation'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
@@ -27,7 +26,7 @@ import {
   safePlatformUrl,
 } from '@/lib/platforms'
 import { scoreCapLabel } from '@/lib/scoreTrace'
-import { getStatusLabel } from '@/lib/status'
+import { getStatusLabel, recruitmentLabel } from '@/lib/status'
 import { confirmAction, toast } from '@/store/useAppStore'
 import type {
   Job,
@@ -62,6 +61,12 @@ async function waitForGreetTask(taskId: string, timeoutMs = 120000): Promise<Wor
     await new Promise(resolve => setTimeout(resolve, 2000))
   }
   return null
+}
+
+const TRACE_MISSING: Record<string, string> = {
+  prefilter_only: '初筛时已经排除，没有交给 AI 打分。',
+  failed: '这次打分没有成功，可以在岗位池重新打分。',
+  legacy_missing: '这个分数没有保存逐项明细，重新打分后可以看到。',
 }
 
 function safeJobDetailUrl(job: Job): string | null {
@@ -111,11 +116,7 @@ export function JobDetailDrawer({
   const [saving, setSaving] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
   const [markingResume, setMarkingResume] = useState(false)
-  const [generatingResume, setGeneratingResume] = useState(false)
-  const [editingResume, setEditingResume] = useState(false)
-  const [savingResume, setSavingResume] = useState(false)
-  const [resumeDraft, setResumeDraft] = useState('')
-  const [resumeError, setResumeError] = useState('')
+  const [tuningResume, setTuningResume] = useState(false)
   const [resumeRenderVersion, setResumeRenderVersion] = useState(0)
 
   useEffect(() => {
@@ -123,17 +124,7 @@ export function JobDetailDrawer({
     setEditing(false)
   }, [currentJob?.id, currentJob?.greeting])
 
-  useEffect(() => {
-    setEditingResume(false)
-    setResumeError('')
-    setResumeDraft(resumeQuery.data?.markdown || '')
-  }, [currentJob?.id])
-
-  useEffect(() => {
-    if (!editingResume && typeof resumeQuery.data?.markdown === 'string') {
-      setResumeDraft(resumeQuery.data.markdown)
-    }
-  }, [editingResume, resumeQuery.data?.markdown])
+  useEffect(() => setTuningResume(false), [currentJob?.id])
 
   useEffect(() => {
     if (!job) return
@@ -245,87 +236,6 @@ export function JobDetailDrawer({
   )
   const resumeMarkdown = resumeQuery.data?.markdown || ''
 
-  const handleGenerateResume = async () => {
-    if (hasTailoredResume) {
-      const confirmed = await confirmAction({
-        title: '确认重新生成定制简历',
-        description: `将按 ${currentJob.company}｜${currentJob.title} 的 JD 重新生成并覆盖当前定制简历草稿和 PDF，确定继续吗？`,
-        confirmText: '重新生成',
-      })
-      if (!confirmed) return
-    }
-    setGeneratingResume(true)
-    setResumeError('')
-    try {
-      const result = await apiClient.post<{
-        success?: boolean
-        resume_path?: string
-        pdf_ready?: boolean
-      }>(`/api/jobs/${currentJob.id}/resume/generate`, {}, {
-        silent: true,
-        errorMessage: '生成定制简历失败',
-      })
-      setEditingResume(false)
-      setResumeRenderVersion(v => v + 1)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.jobDetail(currentJob.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.jobOutreachResume(currentJob.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.workbench }),
-      ])
-      onChanged?.()
-      if (result?.pdf_ready) {
-        toast.success('定制简历已生成', 'PDF 已就绪，可预览、在线微调或直接下载。')
-      } else {
-        toast.warning('已生成 Markdown 简历', '未检测到可用 Chrome 渲染环境，连接 Chrome 后可重新导出 PDF。')
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '生成定制简历失败'
-      setResumeError(message)
-      toast.error('生成定制简历失败', message)
-    } finally {
-      setGeneratingResume(false)
-    }
-  }
-
-  const handleSaveResumeDraft = async () => {
-    const trimmed = resumeDraft.trim()
-    if (!trimmed) {
-      setResumeError('定制简历内容不能为空')
-      toast.warning('定制简历内容不能为空')
-      return
-    }
-    setSavingResume(true)
-    setResumeError('')
-    try {
-      const result = await apiClient.put<{
-        success?: boolean
-        pdf_ready?: boolean
-      }>(
-        `/api/jobs/${currentJob.id}/outreach-resume`,
-        { markdown: trimmed, source: 'human_edit' },
-        { silent: true, errorMessage: '保存定制简历失败' },
-      )
-      setEditingResume(false)
-      setResumeRenderVersion(v => v + 1)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.jobDetail(currentJob.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.jobOutreachResume(currentJob.id) }),
-      ])
-      onChanged?.()
-      if (result?.pdf_ready) {
-        toast.success('定制简历已保存并重新导出 PDF')
-      } else {
-        toast.warning('草稿已保存（仅 Markdown）', '未检测到可用 Chrome 渲染环境，暂未生成 PDF。')
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '保存定制简历失败'
-      setResumeError(message)
-      toast.error('保存定制简历失败', message)
-    } finally {
-      setSavingResume(false)
-    }
-  }
-
   return (
     <div
       className="fixed inset-0 z-50 !mt-0 flex justify-end bg-black/30 backdrop-blur-sm motion-safe:animate-fade-in"
@@ -420,18 +330,12 @@ export function JobDetailDrawer({
             <InfoTile label="经验要求" value={currentJob.experience || '-'} />
             <InfoTile
               label="招聘类型"
-              value={
-                currentJob.recruitment_type === 'campus'
-                  ? '校招'
-                  : currentJob.recruitment_type === 'experienced'
-                    ? '社招'
-                    : '未识别'
-              }
+              value={recruitmentLabel(currentJob.recruitment_type)}
             />
           </div>
 
           {/* AI Score Trace */}
-          <section className="border-t border-card-border pt-6" aria-label="AI 评分溯源">
+          <section className="border-t border-card-border pt-6" aria-label="评分明细">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[17px] font-semibold leading-6 text-foreground">为什么是这个分数</h3>
               {traceQuery.isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />}
@@ -444,7 +348,7 @@ export function JobDetailDrawer({
             )}
             {traceQuery.data && traceQuery.data.state !== 'available' && (
               <p className="mt-2 text-xs text-muted">
-                当前岗位暂无结构化评分溯源明细（状态：{traceQuery.data.state}）。
+                {TRACE_MISSING[traceQuery.data.state] || '这个岗位还没有评分明细。'}
               </p>
             )}
           </section>
@@ -539,113 +443,42 @@ export function JobDetailDrawer({
                   </span>
                 ) : (
                   <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] text-muted">
-                    未生成
+                    未调整
                   </span>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {editingResume ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={savingResume}
-                      onClick={() => void handleSaveResumeDraft()}
-                    >
-                      {savingResume ? (
-                        <>
-                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                          保存并生成 PDF…
-                        </>
-                      ) : (
-                        '保存并更新 PDF'
-                      )}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={savingResume}
-                      onClick={() => {
-                        setEditingResume(false)
-                        setResumeDraft(resumeMarkdown)
-                        setResumeError('')
-                      }}
-                    >
-                      取消
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    {hasTailoredResume && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={generatingResume || savingResume}
-                        onClick={() => window.open(`/api/jobs/${currentJob.id}/resume/download`, '_blank')}
-                      >
-                        <Download className="mr-1.5 h-3.5 w-3.5" />
-                        {resumePdfReady ? '下载 PDF' : '下载简历'}
-                      </Button>
-                    )}
-                    {resumeMarkdown && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={generatingResume}
-                        onClick={() => {
-                          setResumeDraft(resumeMarkdown)
-                          setResumeError('')
-                          setEditingResume(true)
-                        }}
-                      >
-                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                        编辑内容
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant={hasTailoredResume ? 'secondary' : 'default'}
-                      size="sm"
-                      disabled={generatingResume || savingResume}
-                      onClick={() => void handleGenerateResume()}
-                    >
-                      {generatingResume ? (
-                        <>
-                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                          生成中…
-                        </>
-                      ) : hasTailoredResume ? (
-                        <>
-                          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                          重新生成
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                          生成定制简历
-                        </>
-                      )}
-                    </Button>
-                    {canAutoResume && currentJob.status === 'needs_resume' && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={markingResume || generatingResume}
-                        onClick={() => void handleMarkResumeSent()}
-                      >
-                        {markingResume ? '提交中…' : '标记已发送'}
-                      </Button>
-                    )}
-                  </>
+                {hasTailoredResume && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => window.open(`/api/jobs/${currentJob.id}/resume/download`, '_blank')}
+                  >
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                    {resumePdfReady ? '下载 PDF' : '下载简历'}
+                  </Button>
+                )}
+                <Button type="button" size="sm" onClick={() => setTuningResume(true)}>
+                  <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                  微调简历
+                </Button>
+                {canAutoResume && currentJob.status === 'needs_resume' && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={markingResume}
+                    onClick={() => void handleMarkResumeSent()}
+                  >
+                    {markingResume ? '提交中…' : '标记已发送'}
+                  </Button>
                 )}
               </div>
             </div>
             {isExternalPlatform && (
               <p className="mt-2 text-xs text-muted">
-                {getPlatformLabel(platform)}支持本地一键生成与编辑定制简历；下载 PDF 后前往原平台上传投递即可。
+                {getPlatformLabel(platform)}的简历可以在本地微调；下载后前往原平台上传投递即可。
               </p>
             )}
             {!usesGreetings && (
@@ -654,38 +487,13 @@ export function JobDetailDrawer({
                 {getPlatformLabel(platform)}上传并选中它。
               </p>
             )}
-            {generatingResume && (
-              <div className="mt-3 flex items-center gap-2 rounded-xl bg-secondary px-4 py-3 text-[13px] text-accent-foreground" role="status">
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                <span>正在结合岗位 JD 与你的简历生成定制版本并排版导出 PDF，大约需要 15–40 秒…</span>
-              </div>
-            )}
-            {resumeError && (
-              <p className="mt-2 rounded-xl bg-danger-soft px-4 py-2.5 text-xs leading-5 text-danger-strong" role="alert">
-                {resumeError}
-              </p>
-            )}
-            {editingResume ? (
-              <div className="mt-3 space-y-2">
-                <textarea
-                  aria-label="编辑定制简历内容"
-                  className="w-full rounded-xl border border-input bg-card p-3.5 font-sans text-xs leading-6 text-foreground outline-none transition-shadow focus:border-ring focus:ring-[3px] focus:ring-ring/25"
-                  rows={14}
-                  maxLength={30000}
-                  value={resumeDraft}
-                  onChange={e => setResumeDraft(e.target.value)}
-                />
-                <p className="text-xs leading-5 text-muted">
-                  直接修改文字即可，点击“保存并更新 PDF”会重新排版生成 PDF（不会自动发给 HR）；请保留原有项目经历且不要留待填占位符。
-                </p>
-              </div>
-            ) : resumeQuery.isLoading ? (
+            {resumeQuery.isLoading ? (
               <p className="mt-2 text-xs text-muted">正在读取定制简历状态…</p>
             ) : hasTailoredResume ? (
               <div className="mt-3 space-y-3">
                 {!resumePdfReady && (
                   <p className="rounded-xl bg-warning-soft px-4 py-2.5 text-xs leading-5 text-warning-strong">
-                    当前仅保存了文本草稿，暂未生成 PDF。确认专用 Chrome 已打开后，点击“编辑内容 → 保存并更新 PDF”或“重新生成”即可导出 PDF。
+                    修改已保存，但还没生成 PDF。确认专用 Chrome 已打开后，在“微调简历”里重新导出。
                   </p>
                 )}
                 {resumeQuery.data?.image_url && (
@@ -722,9 +530,7 @@ export function JobDetailDrawer({
               </div>
             ) : (
               <p className="mt-2 text-xs leading-5 text-muted">
-                {resumeQuery.data?.failure_reason
-                  ? `上次生成失败：${resumeQuery.data.failure_reason}`
-                  : '还没有为这个岗位定制简历。点击右上角“生成定制简历”，系统会按岗位要求重排你的真实经历并导出 PDF。'}
+                以你上传的简历为底稿，对照岗位要求逐句调整。AI 只提建议，改不改由你决定。
               </p>
             )}
           </section>
@@ -741,6 +547,16 @@ export function JobDetailDrawer({
           </section>
         </div>
       </div>
+      {tuningResume && (
+        <ResumeTuner
+          jobId={currentJob.id}
+          onClose={() => setTuningResume(false)}
+          onExported={() => {
+            setResumeRenderVersion(version => version + 1)
+            onChanged?.()
+          }}
+        />
+      )}
     </div>
   )
 }

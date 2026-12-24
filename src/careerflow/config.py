@@ -164,7 +164,6 @@ DEFAULTS: dict[str, Any] = {
     },
     "scoring": {
         "threshold": DEFAULT_SCORE_THRESHOLD,
-        "max_candidates": 20,
     },
     "throttle": {
         "daily_limit": 30,
@@ -181,7 +180,7 @@ DEFAULTS: dict[str, Any] = {
         "provider": "anthropic",
         "trust_env": False,
         "service": "anthropic",
-        "model": "claude-sonnet-4-6",
+        "model": "claude-sonnet-5-6",
         "thinking": "auto",
         "thinking_budget": 2048,
         "timeout_seconds": 180,
@@ -201,7 +200,6 @@ DEFAULTS: dict[str, Any] = {
         "chat_url": "https://www.zhipin.com/web/geek/chat",
         "max_conversations_per_cycle": 5,
         "max_consecutive_page_failures": 3,
-        "max_resume_sends_per_cycle": 5,
         "auto_reply_hr_questions": False,
     },
     "follow_up": {
@@ -220,9 +218,12 @@ DEFAULTS: dict[str, Any] = {
         "chrome_ports": [9222, 9229, 9333],
         "auto_start_proxy": True,
         "enable_port_guard": True,
-        "site_patterns": True,
     },
 }
+
+
+class ConfigError(ValueError):
+    """config.yaml cannot be used; the message tells the user what to change."""
 
 
 def credentials_path_for(config_path: Path | None = None) -> Path:
@@ -247,9 +248,46 @@ def load_config(config_path: Path | None = None) -> dict[str, Any]:
     if user_cfg:
         _deep_merge(cfg, user_cfg)
     _normalize_config_sections(cfg)
-    _validate_ai_provider(cfg)
-    validate_config_send_windows(cfg)
+    try:
+        # Before types are adjusted: a sending window is never guessed.
+        validate_config_send_windows(cfg)
+        coerce_types(cfg, DEFAULTS)
+        _validate_ai_provider(cfg)
+    except ConfigError:
+        raise
+    except ValueError as exc:
+        raise ConfigError(f"{config_path.name} 的设置有问题：{exc}") from exc
     return cfg
+
+
+def coerce_types(values: dict[str, Any], defaults: dict[str, Any], path: str = "") -> None:
+    """Make hand-written values match the type the program expects, or say which one is wrong."""
+    for key, default in defaults.items():
+        value = values.get(key)
+        name = f"{path}{key}"
+        if value is None:
+            values[key] = deepcopy(default)
+        elif isinstance(default, dict):
+            if not isinstance(value, dict):
+                raise ConfigError(f"配置项 {name} 的格式不对，应该是一组设置")
+            coerce_types(value, default, f"{name}.")
+        elif isinstance(default, bool):
+            if not isinstance(value, bool):
+                raise ConfigError(f"配置项 {name} 应该是 true 或 false，现在是“{value}”")
+        elif isinstance(default, (int, float)):
+            if isinstance(value, str):
+                try:
+                    number = float(value.strip()) if value.strip() else default
+                except ValueError:
+                    raise ConfigError(f"配置项 {name} 应该是数字，现在是“{value}”") from None
+                values[key] = int(number) if float(number).is_integer() else number
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ConfigError(f"配置项 {name} 应该是数字，现在是“{value}”")
+        elif isinstance(default, list):
+            if isinstance(value, str):
+                values[key] = [value] if value.strip() else []
+            elif not isinstance(value, list):
+                raise ConfigError(f"配置项 {name} 应该是一个列表，现在是“{value}”")
 
 
 def save_config(config: dict[str, Any], config_path: Path | None = None) -> None:
@@ -338,9 +376,18 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any]:
 
 @lru_cache(maxsize=32)
 def _read_yaml_mapping(path: Path, _inode: int, _mtime: int, _size: int) -> dict[str, Any]:
-    with open(path, encoding="utf-8") as f:
-        content = yaml.safe_load(f) or {}
-    return content if isinstance(content, dict) else {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            content = yaml.safe_load(f) or {}
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        place = f"第 {mark.line + 1} 行附近" if mark else "内容"
+        raise ConfigError(f"{path.name} {place}的格式不对，请改正后重试（可以对照 config.example.yaml）") from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"{path.name} 不是 UTF-8 编码，请另存为 UTF-8 后重试") from exc
+    if not isinstance(content, dict):
+        raise ConfigError(f"{path.name} 的格式不对，应该是“名称: 值”的形式（可以对照 config.example.yaml）")
+    return content
 
 
 def _write_yaml_atomic(path: Path, data: dict[str, Any]) -> None:

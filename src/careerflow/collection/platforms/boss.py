@@ -819,7 +819,7 @@ class BossCollector:
                                 verified = None
                             if isinstance(verified, dict) and not verified.get("ready"):
                                 empty_shell_pages += 1
-                                hooks.on_event(message=f"BOSS 搜索页未加载岗位列表（疑似 CDP 导航空壳页：{verified.get('reason', 'unknown')}）")
+                                hooks.on_event(message="BOSS 搜索页打开了，但没有显示岗位列表")
                                 break
                             if self.browser.evaluate(worker_target, JS_SEARCH_READY) is not True:
                                 return make_result(self.platform, "failed", "list_load_unconfirmed", "BOSS 空列表尚未可靠加载，等待检查")
@@ -982,8 +982,8 @@ class BossCollector:
             if empty_shell_pages > 0:
                 return PlatformCollectionResult(
                     self.platform, "completed_with_shortage", "cdp_empty_shell",
-                    f"BOSS 本轮未读取到岗位，{empty_shell_pages} 个搜索页缺少岗位列表 DOM（CDP 导航可能触发平台反爬空壳页）。"
-                    "建议：在同一 Chrome 中手动打开搜索页确认岗位正常显示；或尝试重新采集。",
+                    f"BOSS 本轮没有读到岗位：{empty_shell_pages} 个搜索页没有显示岗位列表。"
+                    "请在专用浏览器里手动打开 BOSS 搜索页，确认能看到岗位后再采集。",
                 )
             return make_result(
                 self.platform, "completed_with_shortage", last_yield_reason or "no_jobs_extracted",

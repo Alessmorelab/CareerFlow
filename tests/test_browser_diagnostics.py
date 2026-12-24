@@ -217,7 +217,7 @@ class BrowserDiagnosticsTests(unittest.TestCase):
         self.assertFalse(result)
         output = buffer.getvalue()
         self.assertIn("CareerFlow CDP Runtime 已启动", output)
-        self.assertIn("浏览器运行组件已运行，但未连接到开启远程调试的 Chrome", output)
+        self.assertIn("浏览器运行组件已运行，但还没有连接到 CareerFlow 专用的 Chrome", output)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
   ChevronRight,
-  Download,
   ExternalLink,
   Loader2,
   MessageCircle,
+  Pencil,
   RefreshCw,
   XCircle,
 } from 'lucide-react'
@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { segmentedItem, segmentedTrack } from '@/components/ui/segmented'
 import { Badge } from '@/components/ui/badge'
 import { ApplicationProgressPanel } from '@/components/applications/ApplicationProgressPanel'
+import { ResumeTuner } from '@/components/resume/ResumeTuner'
 import { useApplications } from '@/hooks/useApplications'
 import { apiClient } from '@/lib/apiClient'
 import { queryKeys } from '@/lib/queryKeys'
@@ -123,6 +124,7 @@ function safeExternalUrl(value: string | undefined, platform: string) {
 export default function OutreachPage() {
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
+  const [tuningJobId, setTuningJobId] = useState('')
 
   const rawCategory = searchParams.get('category') as HistoryCategory | null
   const category: HistoryCategory =
@@ -208,6 +210,13 @@ export default function OutreachPage() {
     if (nextPage > 0) next.set('page', String(nextPage + 1))
     setSearchParams(next, { replace: true })
   }
+
+  // 处理完最后一页的最后一条后，这一页已经不存在了，退回到还有内容的那一页。
+  const pageIsGone = historyQuery.isSuccess && !historyQuery.isPlaceholderData && page > totalPages - 1
+  useEffect(() => {
+    if (pageIsGone && !showApplications) updateRoute(category, totalPages - 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageIsGone])
 
   const invalidateOutreach = async () => {
     await Promise.all([
@@ -605,10 +614,10 @@ export default function OutreachPage() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => window.open(`/api/jobs/${item.job_id}/resume/download`, '_blank')}
+                        onClick={() => setTuningJobId(item.job_id || '')}
                       >
-                        <Download className="mr-1.5 h-3.5 w-3.5" />
-                        下载定制简历
+                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                        微调简历
                       </Button>
                     )}
 
@@ -649,6 +658,8 @@ export default function OutreachPage() {
           })}
         </div>
       )}
+
+      {tuningJobId && <ResumeTuner jobId={tuningJobId} onClose={() => setTuningJobId('')} />}
 
       {/* Real Server Pagination Bar */}
       {total > 0 && (

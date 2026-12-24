@@ -49,3 +49,9 @@ export function getActionLabel(action: string | null | undefined): string {
   if (!action) return '未知'
   return ACTION_LABELS[action] ?? action
 }
+
+const RECRUITMENT_LABELS: Record<string, string> = { internship: '实习', campus: '校招', experienced: '社招' }
+
+export function recruitmentLabel(value: string | undefined): string {
+  return RECRUITMENT_LABELS[value || ''] || '未识别'
+}

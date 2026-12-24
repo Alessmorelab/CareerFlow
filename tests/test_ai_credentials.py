@@ -169,21 +169,10 @@ class AnthropicCredentialTests(unittest.TestCase):
         self.assertEqual(result["auth_token"], "from-config-token")
 
     def test_anthropic_client_disables_ambient_proxy_settings(self):
-        fake_client = SimpleNamespace(trust_env=False, close=lambda: None)
-        with (
-            patch.dict("os.environ", {"HTTP_PROXY": "http://127.0.0.1:7897"}, clear=True),
-            patch("careerflow.ai.credentials.httpx.Client", return_value=fake_client) as client_ctor,
-        ):
-            result = credentials.build_anthropic_client_kwargs({"ai": {"api_key": "from-config"}})
-
-        client = result.get("http_client")
-        try:
-            self.assertIn("http_client", result)
+        with patch.dict("os.environ", {"HTTP_PROXY": "http://127.0.0.1:7897"}, clear=True):
+            client = credentials.build_anthropic_client_kwargs({"ai": {"api_key": "from-config"}})["http_client"]
+        with client:
             self.assertFalse(client.trust_env)
-            client_ctor.assert_called_once_with(trust_env=False)
-        finally:
-            if client is not None:
-                client.close()
 
     def test_compatible_api_model_cache_key_does_not_store_raw_credentials(self):
         with (

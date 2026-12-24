@@ -220,7 +220,8 @@ class BrowserPreflightTests(unittest.TestCase):
 
 		chrome_check = next(check for check in checks if check["id"] == "chrome_connection")
 		self.assertEqual(chrome_check["status"], "error")
-		self.assertIn("chrome://inspect/#remote-debugging", chrome_check["detail"])
+		self.assertIn("打开专用浏览器", chrome_check["detail"])
+		self.assertEqual(chrome_check["action"], "browser")
 
 	@patch("careerflow.web.preflight.run_browser_diagnostics")
 	def test_non_google_browser_is_reported(self, diagnostics):

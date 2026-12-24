@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from datetime import datetime
@@ -25,7 +26,7 @@ from careerflow.executor.sender import _message_delivery_state
 from careerflow.executor.sender import _verify_greeting_in_chat_list
 from careerflow.executor.sender import send_greetings
 from careerflow.executor.sender import _send_greeting_once
-from careerflow.executor.sender import _submit_chat_message_background
+from careerflow.executor.sender import _submit_chat_message_background, submit_chat_message
 from careerflow.executor.sender import _submit_startchat_greeting
 from careerflow.executor.sender import _wait_for_chat_page
 
@@ -122,6 +123,23 @@ class JobSelectionTests(unittest.TestCase):
         script = evaluate_mock.call_args.args[1]
         self.assertIn("vue.handleSubmit()", script)
         self.assertIn("enableSubmit", script)
+
+    def test_lost_answer_is_never_followed_by_a_second_submission(self):
+        """The page may have sent the message before its answer got lost."""
+        with patch("careerflow.executor.sender.evaluate", return_value=None), \
+             patch("careerflow.executor.sender._fill_chat_input") as typed:
+            result = submit_chat_message("target-1", "您好", lambda: False)
+        self.assertEqual(result, {"success": True, "action": "unknown"})
+        typed.assert_not_called()
+
+    def test_message_is_typed_when_the_page_has_no_submit_function(self):
+        with patch("careerflow.executor.sender._submit_chat_message_background",
+                   return_value={"success": False, "error": "legacy_submit_unavailable"}), \
+             patch("careerflow.executor.sender._fill_chat_input", return_value={"success": True, "disabled": False}), \
+             patch("careerflow.executor.sender.click_at", return_value=True) as press:
+            self.assertEqual(submit_chat_message("target-1", "您好", lambda: False)["action"], "typed")
+            self.assertEqual(submit_chat_message("target-1", "您好", lambda: True)["error"], "outside_window")
+        press.assert_called_once()
 
     def test_delivery_check_matches_bubble_text_with_status_labels(self):
         greeting = "您好，我的经历和岗位需求比较匹配。"
@@ -270,6 +288,35 @@ class JobSelectionTests(unittest.TestCase):
         self.assertTrue(result["success"])
         self.assertEqual(evaluate_mock.call_count, len(evaluate_results))
         close_tab.assert_called_once_with("target-1")
+
+    def test_missing_chat_button_says_what_the_page_showed(self):
+        job = {"id": "j", "company": "E", "title": "T", "url": "https://www.zhipin.com/job_detail/j.html"}
+        page = {"success": True, "job_page": True, "login": False, "blank": False, "actions": []}
+        cases = [
+            ({**page, "login": True}, "login_required", "没有登录"),
+            ({**page, "blank": True}, "no_chat_button", "空白"),
+            ({**page, "job_page": False}, "no_chat_button", "跳到了别的页面"),
+            ({**page, "actions": ["投递简历"]}, "no_chat_button", "投递简历"),
+            (page, "no_chat_button", "没有沟通按钮"),
+            ({"success": False, "error": "x"}, "no_chat_button", "没能读出页面"),
+        ]
+        for shown, code, words in cases:
+            with self.subTest(words=words), \
+                 patch("careerflow.executor.sender.get_page_targets", return_value=[]), \
+                 patch("careerflow.executor.sender.new_tab", return_value="target-1"), \
+                 patch("careerflow.executor.sender.close_tab") as close_tab, \
+                 patch("careerflow.executor.sender.time.sleep"), \
+                 patch("careerflow.executor.sender.evaluate", side_effect=[
+                     '{"success": true}', '{"success": false, "error": "no_chat_button"}', '{"closed": false}',
+                     json.dumps(shown),
+                 ]):
+                result, target_id = _send_greeting_once(
+                    job, "您好", {"browse_before_greet": False, "_chat_button_attempts": 1}
+                )
+            self.assertIsNone(target_id)
+            self.assertEqual(result["error"], code)
+            self.assertIn(words, result["history_detail"])
+            close_tab.assert_called_once_with("target-1")
 
     def test_send_greeting_accepts_chat_list_receipt_when_echo_is_missing(self):
         job = {

@@ -72,14 +72,14 @@ const steps: TourStep[] = [
     route: '/settings',
     target: 'nav-workbench',
     title: '返回工作台',
-    body: '点击左侧“工作台”，继续运行启动前环境预检。',
+    body: '点击左侧“工作台”，检查一遍运行环境。',
     click: true,
   },
   {
     route: '/workbench',
     target: 'check-preflight',
-    title: '运行全流程预检',
-    body: '点击高亮按钮检查本地 Chrome 调试连接、登录态与 AI 服务连通性。',
+    title: '检查运行环境',
+    body: '点击高亮按钮，确认专用浏览器、平台登录和 AI 服务都能用。',
     click: true,
   },
 ]

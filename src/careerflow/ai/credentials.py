@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+from collections import deque
 
 import httpx
 
@@ -244,6 +245,15 @@ def resolve_thinking_options(
     return mode, budget
 
 
+# Current Claude models always think and refuse to have it switched off or given a budget. This is
+# the closest thing they accept; remembering it saves a refused request on every later call.
+_ADAPTIVE_THINKING = {
+    "disabled": {"extra_body": {"output_config": {"effort": "low"}}},
+    "enabled": {"thinking": {"type": "adaptive"}},
+}
+_ALWAYS_THINKING: set[tuple[str, str, str]] = set()
+
+
 def _thinking_strategies(
     mode: str,
     budget: int,
@@ -312,6 +322,7 @@ def _is_thinking_compatibility_error(exc: Exception, response: object | None = N
     parameter_markers = (
         "thinking",
         "budget_tokens",
+        "output_config",
         # Some gateways translate thinking=disabled into reasoning_effort=none.
         # Models that require reasoning reject that value instead of "thinking".
         "reasoning_effort",
@@ -554,7 +565,10 @@ def build_anthropic_client_kwargs(config: dict) -> dict:
 
     trust_env = ai_cfg.get("trust_env") is True
     if _ambient_proxy_vars() and not trust_env:
-        kwargs["http_client"] = httpx.Client(trust_env=False)
+        # The SDK's own client class: which HTTP package it accepts differs between its versions.
+        from anthropic import DefaultHttpxClient
+
+        kwargs["http_client"] = DefaultHttpxClient(trust_env=False)
 
     return kwargs
 
@@ -627,16 +641,23 @@ def call_anthropic_text(
     if not get_anthropic_api_key(config):
         return None
 
-    model = resolve_anthropic_model(ai_cfg.get("model", "claude-sonnet-4-6"), config)
+    model = resolve_anthropic_model(ai_cfg.get("model", "claude-sonnet-5-6"), config)
     client = anthropic.Anthropic(**build_anthropic_client_kwargs(config))
     mode, budget = resolve_thinking_options(config, purpose)
-    strategies = _thinking_strategies(mode, budget, max_tokens)
-    thinking_rejected = False
+    strategies = deque(_thinking_strategies(mode, budget, max_tokens))
+    known = (get_ai_base_url(config) or "", model)
+    tried: list[tuple[dict, int]] = []
+    rejected: list[dict] = []
     compatibility_error: Exception | None = None
     output_truncated = False
-    for overrides, token_limit in strategies:
-        if thinking_rejected and "thinking" in overrides:
+    while strategies:
+        overrides, token_limit = strategies.popleft()
+        kind = overrides.get("thinking", {}).get("type")
+        if (*known, kind) in _ALWAYS_THINKING:
+            overrides, token_limit = _ADAPTIVE_THINKING[kind], max(max_tokens, budget + 1024)
+        if overrides in rejected or (overrides, token_limit) in tried:
             continue
+        tried.append((overrides, token_limit))
         request_kwargs = {
             "model": model,
             "max_tokens": token_limit,
@@ -649,8 +670,11 @@ def call_anthropic_text(
             response = client.messages.create(**request_kwargs)
         except Exception as exc:
             if _is_thinking_compatibility_error(exc):
-                thinking_rejected = True
+                rejected.append(overrides)
                 compatibility_error = exc
+                if kind in _ADAPTIVE_THINKING and "adaptive" in str(exc).lower() and (*known, kind) not in _ALWAYS_THINKING:
+                    _ALWAYS_THINKING.add((*known, kind))
+                    strategies.appendleft((overrides, token_limit))
                 continue
             raise normalize_ai_error(exc) from exc
         if getattr(response, "stop_reason", None) == "max_tokens":

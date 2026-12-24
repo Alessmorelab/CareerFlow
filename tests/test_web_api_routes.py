@@ -345,8 +345,9 @@ class WebApiRouteTests(unittest.TestCase):
         ).decode("utf-8")
         return status_headers["status"], status_headers["headers"], response_body
 
-    @patch.object(server.app, "run")
-    def test_run_server_uses_threaded_wsgi_server(self, run):
+    @patch("careerflow.web.server.configure_logging")
+    @patch("careerflow.web.server.make_server")
+    def test_run_server_uses_threaded_wsgi_server(self, run, _logging):
         with tempfile.TemporaryDirectory() as directory:
             frontend = Path(directory)
             (frontend / "index.html").write_text("<head></head>")
@@ -595,7 +596,7 @@ class WebApiRouteTests(unittest.TestCase):
                 with patch("careerflow.collection.session.CollectionSession") as session:
                     session.return_value.run.return_value = result
                     if status == "failed":
-                        with self.assertRaisesRegex(RuntimeError, "session_error"):
+                        with self.assertRaisesRegex(RuntimeError, "会话运行失败"):
                             server._execute_collect(task, {"_collection_options": {"continuous_collection": {"enabled": True}}})
                     else:
                         server._execute_collect(task, {"_collection_options": {"continuous_collection": {"enabled": True}}})

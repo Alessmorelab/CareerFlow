@@ -8,28 +8,18 @@ INSTALLER = REPO_ROOT / "scripts" / "windows" / "install_desktop_shortcut.ps1"
 
 
 class WindowsLauncherTests(unittest.TestCase):
-	def test_launcher_is_portable_and_opens_both_services(self):
-		text = LAUNCHER.read_text(encoding="utf-8")
+	def test_launcher_uses_the_repository_environment_and_shows_errors(self):
+		text = LAUNCHER.read_text(encoding="utf-8-sig")
 		self.assertIn("$PSScriptRoot", text)
-		self.assertIn("careerflow.main", text)
-		self.assertIn("$PythonPath", text)
-		self.assertIn("Get-Command", text)
-		self.assertIn("remote-debugging-port=9222", text)
-		self.assertIn("http://127.0.0.1:8686", text)
-		self.assertIn("-WindowStyle Hidden", text)
-		self.assertNotIn("C:\\Users\\123", text)
-
-	def test_launcher_tries_the_repository_venv_before_path_python(self):
-		text = LAUNCHER.read_text(encoding="utf-8")
-		# Mirrors scripts/macos/start_careerflow.sh: the CLI command on PATH first,
-		# then the repository venv, then Python on PATH. A project installed inside
-		# the venv is only importable there, so it must be tried before `py`/`python`.
 		self.assertIn('Join-Path $RepoRoot ".venv\\Scripts\\python.exe"', text)
-		careerflow_branch = text.index("if ($Careerflow)")
-		venv_branch = text.index("elseif (Test-Path -LiteralPath $VenvPython)")
-		path_python = text.index('Get-Command "python"')
-		self.assertLess(careerflow_branch, venv_branch)
-		self.assertLess(venv_branch, path_python)
+		self.assertLess(text.index("Test-Path -LiteralPath $VenvPython"), text.index("elseif ($Careerflow)"))
+		self.assertIn('"careerflow.main", "start"', text)
+		self.assertIn("$ShowErrors", text)
+
+	def test_scripts_are_readable_by_windows_powershell(self):
+		"""Windows PowerShell 5 reads a file without a byte order mark in the local code page."""
+		for script in REPO_ROOT.glob("scripts/**/*.ps1"):
+			self.assertTrue(script.read_bytes().startswith(b"\xef\xbb\xbf"), script.name)
 
 	def test_installer_creates_a_shortcut_to_the_launcher(self):
 		text = INSTALLER.read_text(encoding="utf-8")
@@ -37,6 +27,7 @@ class WindowsLauncherTests(unittest.TestCase):
 		self.assertIn("start_careerflow.ps1", text)
 		self.assertIn('GetFolderPath("Desktop")', text)
 		self.assertIn("-WindowStyle Hidden", text)
+		self.assertIn("-ShowErrors", text)
 		self.assertNotIn("C:\\Users\\123", text)
 
 

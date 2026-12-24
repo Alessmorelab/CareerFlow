@@ -3,6 +3,7 @@ import { Loader2, Menu, ShieldAlert, WifiOff } from 'lucide-react'
 import { ThemeToggle } from './ThemeToggle'
 import { useHealth } from '@/hooks/useHealth'
 import { getTaskStageLabel } from '@/lib/taskStage'
+import { reasonLabel } from '@/lib/reasons'
 import { cn } from '@/lib/utils'
 
 const pageTitles: Record<string, string> = {
@@ -62,7 +63,7 @@ export function Header({
             <div
               role="status"
               title={[
-                safetyLock?.reason ? `触发原因：${safetyLock.reason}` : '风控安全锁生效中',
+                safetyLock?.reason ? `触发原因：${reasonLabel(safetyLock.reason)}` : '风控安全锁生效中',
                 safetyLock?.locked_until ? `预计解除：${formatLockedUntil(safetyLock.locked_until)}` : '',
               ]
                 .filter(Boolean)
@@ -71,7 +72,7 @@ export function Header({
             >
               <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="max-w-[140px] truncate sm:max-w-[220px]">
-                风控冷却{safetyLock?.reason ? ` · ${safetyLock.reason}` : ''}
+                风控冷却{safetyLock?.reason ? ` · ${reasonLabel(safetyLock.reason)}` : ''}
                 {safetyLock?.locked_until ? ` (至 ${formatLockedUntil(safetyLock.locked_until)})` : ''}
               </span>
             </div>

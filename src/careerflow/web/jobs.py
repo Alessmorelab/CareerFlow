@@ -25,6 +25,7 @@ from careerflow.db import (
     update_job_status,
     update_jobs_manual_status,
 )
+from careerflow.employment import RECRUITMENT_LABELS
 from careerflow.job_export import InvalidJobSelectionError, export_jobs, export_row_count
 from careerflow.job_filters import (
     blocked_company_clause,
@@ -126,7 +127,7 @@ class JobRoutes:
             if created_within and created_within not in {"today", "3d", "7d"}:
                 raise ValueError("created_within 参数无效")
             recruitment_types = self._query_values("recruitment_type")
-            if any(value not in {"campus", "experienced", "unknown"} for value in recruitment_types):
+            if any(value not in {*RECRUITMENT_LABELS, "unknown"} for value in recruitment_types):
                 raise ValueError("recruitment_type 参数无效")
             education_filters = self._query_values("education")
             if any(

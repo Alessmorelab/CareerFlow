@@ -110,7 +110,6 @@ platforms:
 
 scoring:
   threshold: 70
-  max_candidates: 20
 
 throttle:
   daily_limit: 30                  # 每日上限，各平台分别计数。BOSS 为招呼语和自动跟进合计，回复 HR 不计入
@@ -128,7 +127,7 @@ ai:
   provider: "anthropic"
   trust_env: false                 # 是否使用系统代理和证书环境变量
   service: "anthropic"           # anthropic / deepseek / doubao / custom
-  model: "claude-sonnet-4-6"
+  model: "claude-sonnet-5-6"
   thinking: "auto"               # auto / disabled / enabled / off
   thinking_budget: 2048           # thinking=enabled 时使用，至少 1024
   timeout_seconds: 180
@@ -160,7 +159,6 @@ monitor:
   chat_url: "https://www.zhipin.com/web/geek/chat"
   max_conversations_per_cycle: 5
   max_consecutive_page_failures: 3
-  max_resume_sends_per_cycle: 5
   auto_reply_hr_questions: false   # true = AI 直接回复 HR，不再逐条确认
 
 follow_up:
@@ -179,4 +177,3 @@ browser:
   chrome_ports: [9222, 9229, 9333]
   auto_start_proxy: true
   enable_port_guard: true
-  site_patterns: true

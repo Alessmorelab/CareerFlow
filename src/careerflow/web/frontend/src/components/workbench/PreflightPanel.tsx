@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ChevronDown, RefreshCw, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useOpenBrowser } from '@/hooks/useOpenBrowser'
 import { cn } from '@/lib/utils'
 import type { PreflightCheck } from '@/types/careerflow'
 
@@ -13,13 +14,16 @@ interface PreflightPanelProps {
 }
 
 export function PreflightPanel({ checks, checking, onRetry, notice }: PreflightPanelProps) {
-  const [expanded, setExpanded] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const { opening, openBrowser } = useOpenBrowser()
   const navigate = useNavigate()
   const actionableChecks = checks.filter(check => check.status !== 'pass')
   if (actionableChecks.length === 0) return null
 
   const errors = actionableChecks.filter(check => check.status === 'error').length
-  const needsConfig = actionableChecks.some(check => check.action === 'config')
+  const configTab = actionableChecks.find(check => check.action === 'config')?.tab
+  const needsBrowser = actionableChecks.some(check => check.action === 'browser' && check.id !== 'browser_runtime')
+  const expanded = !collapsed
   const heading = `${actionableChecks.length} 项${errors ? '待处理' : '提醒'}`
   const summary = `${heading} · ${actionableChecks[0].message}`
 
@@ -45,18 +49,29 @@ export function PreflightPanel({ checks, checking, onRetry, notice }: PreflightP
           type="button"
           aria-expanded={expanded}
           aria-controls="preflight-details"
-          onClick={() => setExpanded(value => !value)}
+          onClick={() => setCollapsed(value => !value)}
           className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
         >
           {expanded ? '收起' : '详情'}
           <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} />
         </button>
-        {needsConfig && (
+        {needsBrowser && (
           <Button
             variant="ghost"
             size="sm"
             className="h-7 shrink-0 px-2.5"
-            onClick={() => navigate('/settings')}
+            disabled={opening}
+            onClick={() => void openBrowser()}
+          >
+            {opening ? '正在打开…' : '打开专用浏览器'}
+          </Button>
+        )}
+        {configTab && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 px-2.5"
+            onClick={() => navigate(`/settings?tab=${configTab}`)}
           >
             去配置
           </Button>

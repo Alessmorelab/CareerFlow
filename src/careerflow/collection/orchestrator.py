@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from careerflow.cities import get_city_map
 from careerflow.collection.base import CollectionError, CollectorHooks
-from careerflow.collection.capabilities import configured_platform_order
+from careerflow.collection.capabilities import PLATFORM_LABELS, configured_platform_order
 from careerflow.collection.city_yield import normalize_city_policy
 from careerflow.collection.models import (
     CollectionProgress,
@@ -171,7 +171,7 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
         options["continuous_collection"] = supplied["continuous_collection"]
     normalized = validate_collection_options(options)
     if "shixiseng" in normalized["platform_order"] and config.get("profile", {}).get("allow_internship") is not True:
-        raise ValueError("采集实习僧岗位前，请在个人配置中开启‘接受实习/管培岗位’。")
+        raise ValueError("采集实习僧岗位前，请在“系统配置 → 简历与档案”里打开“接受实习/管培岗位”。")
     if "boss" in normalized["platform_order"]:
         effective = {"profile": config.get("profile", {}), "platforms": {
             "boss": {"search": {"filters": normalized["platforms"]["boss"]["filters"]}},
@@ -210,7 +210,8 @@ def validate_collection_options(options: dict[str, Any]) -> dict[str, Any]:
     for platform in order:
         value = platforms.get(platform)
         if not isinstance(value, dict):
-            raise ValueError(f"{platform} 平台配置无效")
+            raise ValueError(f"{PLATFORM_LABELS[platform]}的采集设置无效")
+        label = PLATFORM_LABELS[platform]
         keywords = _clean_strings(value.get("keywords"))
         cities = (
             normalize_search_cities(value.get("cities", []))
@@ -218,11 +219,11 @@ def validate_collection_options(options: dict[str, Any]) -> dict[str, Any]:
             else _clean_cities(value.get("cities"))
         )
         if not keywords:
-            raise ValueError(f"{platform} 至少需要一个非空关键词")
+            raise ValueError(f"{label}还没有填写搜索关键词")
         if not cities and platform == "shixiseng":
             raise ValueError("实习僧请选择具体城市或“不限（全国）”。")
         if not cities:
-            raise ValueError(f"{platform} 至少需要一个城市")
+            raise ValueError(f"{label}还没有选择城市")
         city_codes = value.get("city_codes") if isinstance(value.get("city_codes"), dict) else {}
         city_codes = {str(key).strip(): str(code).strip() for key, code in city_codes.items() if str(key).strip()}
         if platform == "shixiseng":
@@ -263,12 +264,12 @@ def validate_collection_options(options: dict[str, Any]) -> dict[str, Any]:
         try:
             max_pages = int(value.get("max_pages", 3))
         except (TypeError, ValueError) as exc:
-            raise ValueError(f"{platform} 最大页数必须是整数") from exc
+            raise ValueError(f"{label}的最大页数必须是整数") from exc
         if not 1 <= max_pages <= 10:
-            raise ValueError(f"{platform} 最大页数范围为 1-10")
+            raise ValueError(f"{label}的最大页数范围为 1-10")
         sort = str(value.get("sort") or "default").strip()
         if sort not in SORT_OPTIONS[platform]:
-            raise ValueError(f"{platform} 排序方式无效")
+            raise ValueError(f"{label}的排序方式无效")
         normalized["platforms"][platform] = {
             "keywords": keywords,
             "cities": cities,

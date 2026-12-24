@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from careerflow.cities import get_city_code
 from careerflow.collection.capabilities import PLATFORM_LABELS
+from careerflow.employment import RECRUITMENT_LABELS
 from careerflow.job_filters import (
 	blocked_company_clause,
 	city_match_clause,
@@ -103,7 +104,7 @@ def _filtered_rows(conn: sqlite3.Connection, filters: dict[str, Any] | None = No
 		params.extend(source_platforms)
 	recruitment_types = values("recruitment_type")
 	if recruitment_types:
-		if any(value not in {"campus", "experienced", "unknown"} for value in recruitment_types):
+		if any(value not in {*RECRUITMENT_LABELS, "unknown"} for value in recruitment_types):
 			raise ValueError("recruitment_type 参数无效")
 		placeholders = ",".join("?" for _ in recruitment_types)
 		conditions.append(f"COALESCE(recruitment_type, 'unknown') IN ({placeholders})")
@@ -223,7 +224,7 @@ def _row_values(job: dict[str, Any]) -> list[Any]:
 		**job,
 		"source_platform_label": PLATFORM_LABELS.get(platform, platform),
 		"platform_city_code": city_code,
-		"recruitment_type_label": {"campus": "校招", "experienced": "社招"}.get(
+		"recruitment_type_label": RECRUITMENT_LABELS.get(
 			str(job.get("recruitment_type") or ""), "未识别"
 		),
 		"score_failure_reason": _failure_reason(job),

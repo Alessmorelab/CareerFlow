@@ -12,6 +12,7 @@ from zipfile import BadZipFile, ZipFile
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from careerflow.text_layer import plain_characters
 from careerflow.web.resume_text import sanitize_resume_text
 
 MAX_DOCX_XML_SIZE = 20 * 1024 * 1024
@@ -77,7 +78,7 @@ def pdf_to_markdown(content: bytes) -> str:
 	except (KeyError, OSError, PdfReadError, TypeError, ValueError) as exc:
 		raise ResumeUploadError("PDF 文件无效或已损坏") from exc
 
-	text = "\n\n".join(page.strip() for page in pages if page.strip()).strip()
+	text = plain_characters("\n\n".join(page.strip() for page in pages if page.strip()).strip())
 	if not text:
 		raise ResumeUploadError("未能从 PDF 提取文字；扫描版或无文字层简历请先 OCR 后再上传")
 	return f"{text}\n"

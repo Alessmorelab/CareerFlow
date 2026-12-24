@@ -239,13 +239,13 @@ class ScorerTokenResilienceTests(unittest.TestCase):
 
         self.assertIsNone(scorer._validated_score_result(response))
         reason = scorer._score_validation_failure_reason(response)
-        self.assertIn("缺少字段", reason)
+        self.assertIn("缺少这些内容", reason)
         for key in ("transferable_evidence", "hard_requirements", "tools_industry", "practical_fit"):
             self.assertIn(key, reason)
 
     def test_failure_reason_reports_unparseable_json(self):
         self.assertIsNone(scorer._validated_score_result("模型输出的不是 JSON"))
-        self.assertIn("JSON", scorer._score_validation_failure_reason("模型输出的不是 JSON"))
+        self.assertIn("没有按要求的格式回答", scorer._score_validation_failure_reason("模型输出的不是 JSON"))
 
     def test_failure_reason_reports_invalid_component_values(self):
         response = """{
@@ -303,8 +303,8 @@ class ScorerTokenResilienceTests(unittest.TestCase):
         ):
             outcome = scorer._request_score(job, "真实简历", {}, 3)
 
-        self.assertIn("JSON", outcome.failure_detail)
-        self.assertIn("无法解析", outcome.failure_detail)
+        self.assertIn("没有按要求的格式回答", outcome.failure_detail)
+        self.assertIn("没有按要求的格式回答", outcome.failure_detail)
 
     def test_borderline_structured_score_is_reviewed_and_averaged(self):
         db = MagicMock()

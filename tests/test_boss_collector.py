@@ -251,7 +251,7 @@ class BossCollectorCollectionTests(TestCase):
         )
         self.assertEqual(result.status, "completed_with_shortage")
         self.assertEqual(result.reason_code, "cdp_empty_shell")
-        self.assertIn("CDP", result.message)
+        self.assertIn("没有显示岗位列表", result.message)
 
     def test_collection_extracts_candidates(self):
         list_jobs = [

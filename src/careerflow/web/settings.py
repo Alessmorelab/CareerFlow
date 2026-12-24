@@ -11,6 +11,8 @@ from careerflow.ai.model_destination import ModelDestinationError, public_base_u
 from careerflow.collection.platforms.shixiseng_browser import NATIONWIDE_ALIASES, normalize_search_cities
 from careerflow.config import (
     AI_SERVICE_PRESETS,
+    DEFAULTS,
+    coerce_types,
     remove_retired_collection_settings,
     save_config,
     validate_config_send_windows,
@@ -205,11 +207,12 @@ class SettingsRoutes:
     def _save_posted_config(self):
         data = request.json
         if not data:
-            return self._json_response({"error": "Empty body"}, 400)
+            return self._json_response({"error": "没有收到配置内容，请刷新页面后重试"}, 400)
         if not isinstance(data, dict):
-            return self._json_response({"error": "Config body must be an object"}, 400)
+            return self._json_response({"error": "配置内容的格式不对，请刷新页面后重试"}, 400)
         data = self._sanitize_config_for_write(data)
         try:
+            coerce_types(deepcopy(data), DEFAULTS)
             validate_config_send_windows(data)
             self._normalize_city_fields(data)
         except ValueError as exc:
@@ -228,7 +231,7 @@ class SettingsRoutes:
             except ResumeUploadError as exc:
                 return self._json_response({"error": str(exc)}, 400)
         if profile.get("salary_min", 0) > profile.get("salary_max", 0) and profile.get("salary_max", 0) > 0:
-            return self._json_response({"error": "salary_min must be <= salary_max"}, 400)
+            return self._json_response({"error": "最低薪资不能高于最高薪资"}, 400)
 
         from careerflow.ai.greeter import greeting_config_error
 

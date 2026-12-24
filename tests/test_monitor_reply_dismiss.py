@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from careerflow.db import add_history, get_db, get_jobs_needing_resume, insert_job, update_job_status
+from careerflow.db import add_history, get_db, insert_job, update_job_status
 
 
 def _job(job_id: str) -> dict:
@@ -349,7 +349,7 @@ class MonitorReplyDismissTests(unittest.TestCase):
         self.assertIn("新岗位速递", monitor.JS_EXTRACT_CHAT_LIST)
         self.assertIn("我是你的求职助手", monitor.JS_EXTRACT_CHAT_LIST)
 
-    def test_boss_chat_invitation_generates_tailored_resume(self):
+    def test_resume_request_waits_for_the_user_instead_of_generating_one(self):
         from careerflow.executor import monitor
 
         messages = [
@@ -359,8 +359,6 @@ class MonitorReplyDismissTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "data" / "careerflow.db"
-            generated_resume = Path(tmp) / "tailored.md"
-            generated_resume.write_text("# 定制简历", encoding="utf-8")
             db = get_db(db_path)
             try:
                 insert_job(db, _job("job-short-resume-intent"))
@@ -377,10 +375,7 @@ class MonitorReplyDismissTests(unittest.TestCase):
                  patch.object(monitor, "close_tab"), \
                  patch.object(monitor, "_send_message_in_chat", return_value=True) as send_message, \
                  patch.object(monitor.time, "sleep"), \
-                 patch(
-                     "careerflow.ai.resume.generate_tailored_resume",
-                     return_value=generated_resume,
-                 ) as generate_resume:
+                 patch("careerflow.ai.resume.generate_tailored_resume") as generate_resume:
                 action = monitor._handle_conversation(
                     _job("job-short-resume-intent") | {"status": "sent"},
                     {"profile": {"portfolio_url": "https://example.com/resume"}},
@@ -404,114 +399,25 @@ class MonitorReplyDismissTests(unittest.TestCase):
 
         self.assertEqual(action, "needs_resume")
         self.assertEqual(history, ["needs_resume"])
-        generate_resume.assert_called_once()
+        generate_resume.assert_not_called()
         send_message.assert_not_called()
-        self.assertIn("未自动发送在线简历", json.loads(detail)["ai_reply"])
+        self.assertIn("请在岗位详情里微调简历后手动发送", json.loads(detail)["ai_reply"])
 
-    def test_failed_tailored_resume_generation_does_not_mark_job_needs_resume(self):
+    def test_prepared_resume_does_not_hide_a_new_resume_request(self):
         from careerflow.executor import monitor
 
-        messages = [
-            {"sender": "me", "text": "您好，我对岗位很感兴趣。"},
-            {"sender": "hr", "text": "方便发一份你的简历过来吗？"},
-        ]
-
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "data" / "careerflow.db"
-            db = get_db(db_path)
+            db = get_db(Path(tmp) / "careerflow.db")
             try:
-                insert_job(db, _job("job-resume-failed"))
-                update_job_status(db, "job-resume-failed", "sent")
+                insert_job(db, _job("job-prepared"))
+                update_job_status(db, "job-prepared", "sent")
+                db.execute("UPDATE jobs SET resume_path = 'prepared.pdf' WHERE id = 'job-prepared'")
+                self.assertFalse(monitor._has_open_resume_request(db, "job-prepared"))
+                for status in ("needs_resume", "resume_sent"):
+                    update_job_status(db, "job-prepared", status)
+                    self.assertTrue(monitor._has_open_resume_request(db, "job-prepared"))
             finally:
                 db.close()
-
-            def open_db(*_args):
-                return get_db(db_path)
-
-            with patch.object(monitor, "get_db", side_effect=open_db), \
-                 patch.object(monitor, "_open_conversation", return_value="target-1"), \
-                 patch.object(monitor, "evaluate", return_value=json.dumps(messages, ensure_ascii=False)), \
-                 patch.object(monitor, "close_tab"), \
-                 patch.object(monitor, "_send_message_in_chat", return_value=True), \
-                 patch("careerflow.ai.resume.generate_tailored_resume", return_value=None):
-                action = monitor._handle_conversation(
-                    _job("job-resume-failed") | {"status": "sent"},
-                    {"profile": {"portfolio_url": "https://example.com/resume"}},
-                )
-
-            verify_db = get_db(db_path)
-            try:
-                row = verify_db.execute(
-                    "SELECT status, resume_path FROM jobs WHERE id = ?",
-                    ("job-resume-failed",),
-                ).fetchone()
-                actions = [
-                    item["action"]
-                    for item in verify_db.execute(
-                        "SELECT action FROM history WHERE job_id = ? ORDER BY id",
-                        ("job-resume-failed",),
-                    ).fetchall()
-                ]
-                needing_resume = get_jobs_needing_resume(verify_db)
-            finally:
-                verify_db.close()
-
-        self.assertEqual(action, "failed")
-        self.assertEqual(row["status"], "sent")
-        self.assertIsNone(row["resume_path"])
-        self.assertEqual(actions, ["resume_failed"])
-        self.assertEqual(needing_resume, [])
-
-    def test_resume_failure_history_keeps_hr_message_and_system_reason_separate(self):
-        from careerflow.executor import monitor
-
-        messages = [
-            {"sender": "me", "text": "您好，我对岗位很感兴趣。"},
-            {"sender": "hr", "text": "请发一份简历。"},
-        ]
-
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "data" / "careerflow.db"
-            db = get_db(db_path)
-            try:
-                insert_job(db, _job("job-resume-reason"))
-                update_job_status(db, "job-resume-reason", "sent")
-            finally:
-                db.close()
-
-            def open_db(*_args):
-                return get_db(db_path)
-
-            with patch.object(monitor, "get_db", side_effect=open_db), \
-                 patch.object(monitor, "_open_conversation", return_value="target-1"), \
-                 patch.object(monitor, "evaluate", return_value=json.dumps(messages, ensure_ascii=False)), \
-                 patch.object(monitor, "close_tab"), \
-                 patch.object(monitor, "_send_message_in_chat", return_value=True), \
-                 patch("careerflow.ai.resume.generate_tailored_resume", return_value=None), \
-                 patch(
-                     "careerflow.ai.resume.get_last_resume_failure_reason",
-                     return_value="占位符校验失败：模型新增了 [待填写姓名]",
-                 ):
-                action = monitor._handle_conversation(
-                    _job("job-resume-reason") | {"status": "sent"},
-                    {"profile": {"portfolio_url": "https://example.com/resume"}},
-                )
-
-            verify_db = get_db(db_path)
-            try:
-                detail = verify_db.execute(
-                    "SELECT detail FROM history WHERE job_id = ? AND action = 'resume_failed'",
-                    ("job-resume-reason",),
-                ).fetchone()["detail"]
-            finally:
-                verify_db.close()
-
-        payload = json.loads(detail)
-        self.assertEqual(action, "failed")
-        self.assertEqual(payload["schema"], "resume_failed.v2")
-        self.assertEqual(payload["hr_question"], "请发一份简历。")
-        self.assertEqual(payload["system_reason"], "占位符校验失败：模型新增了 [待填写姓名]")
-        self.assertEqual(payload["ai_reply"], "")
 
 
 if __name__ == "__main__":

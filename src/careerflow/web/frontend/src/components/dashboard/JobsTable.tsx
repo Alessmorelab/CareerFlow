@@ -3,7 +3,7 @@ import { OutsourcingBadge } from '@/components/jobs/OutsourcingBadge'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Ban, CheckCircle2, ExternalLink, Eye, Trash2 } from 'lucide-react'
-import { getStatusLabel } from '@/lib/status'
+import { getStatusLabel, recruitmentLabel } from '@/lib/status'
 import {
   getPlatformBadgeClassName,
   getPlatformShortLabel,
@@ -33,6 +33,7 @@ interface JobsTableProps {
   blockedCompanies?: string[]
   blockingJobId?: string | null
   loading?: boolean
+  emptyText?: string
   sortBy: JobSortKey
   sortOrder: JobSortOrder
   onSortChange: (sortBy: JobSortKey) => void
@@ -77,6 +78,7 @@ export function JobsTable({
   blockedCompanies = [],
   blockingJobId = null,
   loading = false,
+  emptyText = '没有符合筛选条件的岗位。',
   sortBy,
   sortOrder,
   onSortChange,
@@ -209,11 +211,7 @@ export function JobsTable({
                     <td className="whitespace-nowrap px-2.5 py-4 text-xs">
                       <div className="text-foreground">{job.education || '不限'}</div>
                       <div className="mt-0.5 text-muted">
-                        {job.recruitment_type === 'campus'
-                          ? '校招'
-                          : job.recruitment_type === 'experienced'
-                            ? '社招'
-                            : '未识别'}
+                        {recruitmentLabel(job.recruitment_type)}
                       </div>
                       {job.employment_review && (
                         <div className="mt-0.5 text-warning">{job.employment_review}</div>
@@ -313,7 +311,7 @@ export function JobsTable({
               {!jobs.length && (
                 <tr>
                   <td colSpan={hasActions ? 10 : 9} className="px-4 py-16 text-center text-sm text-muted">
-                    {loading ? '正在读取岗位…' : '没有符合筛选条件的岗位。'}
+                    {loading ? '正在读取岗位…' : emptyText}
                   </td>
                 </tr>
               )}

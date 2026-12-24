@@ -87,7 +87,7 @@ def select_resume_markdown_filename(
 	active = Path(active_resume_path).resolve() if active_resume_path else None
 	for index, name in enumerate(iter_resume_name_candidates(preferred_name)):
 		path = resume_dir / name
-		if path.is_symlink() or path.with_suffix(".pdf").is_symlink():
+		if any(path.with_suffix(suffix).is_symlink() for suffix in (path.suffix, ".pdf", ".docx")):
 			continue
 		if not path.exists():
 			return name

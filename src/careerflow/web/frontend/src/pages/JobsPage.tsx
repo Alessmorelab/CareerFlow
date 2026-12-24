@@ -737,6 +737,7 @@ export default function JobsPage() {
             blockedCompanies={blockedCompanies}
             blockingJobId={blockingJobId}
             loading={loading}
+            emptyText={allTotal ? undefined : '还没有岗位。先到「工作台」采集，采到的岗位会出现在这里。'}
             sortBy={sortBy}
             sortOrder={sortOrder}
             onSortChange={handleSortChange}

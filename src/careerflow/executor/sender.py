@@ -4,6 +4,7 @@ import json
 import time
 from contextlib import nullcontext
 from threading import Event
+from typing import Callable
 from urllib.parse import urljoin
 
 from rich.console import Console
@@ -709,42 +710,34 @@ def _fill_chat_input(target_id: str, greeting: str) -> dict:
     return result
 
 
-# JS: 在岗位详情页点击"立即沟通"并发送招呼语
-JS_SEND_GREETING = """
-(async (greeting) => {
-    // 找到"立即沟通"按钮
-    const btn = document.querySelector('.btn-startchat, .op-btn-chat, [ka="job_detail_chat"]');
-    if (!btn) return JSON.stringify({success: false, error: 'no_chat_button'});
+def submit_chat_message(target_id: str, text: str, must_not_send: Callable[[], bool]) -> dict:
+    """Send one message in the open chat, by the page's own function or else by typing it.
 
-    btn.click();
-    await new Promise(r => setTimeout(r, 2000));
-
-    // 等待聊天输入框出现
-    const input = document.querySelector('.chat-input textarea, .chat-input [contenteditable], .input-area textarea');
-    if (!input) return JSON.stringify({success: false, error: 'no_input_box'});
-
-    // 输入招呼语
-    if (input.tagName === 'TEXTAREA') {
-        input.value = greeting;
-        input.dispatchEvent(new Event('input', {bubbles: true}));
-    } else {
-        input.innerHTML = greeting;
-        input.dispatchEvent(new Event('input', {bubbles: true}));
-    }
-
-    await new Promise(r => setTimeout(r, 500));
-
-    // 点击发送
-    const sendBtn = document.querySelector('.btn-send, .send-btn, [class*="send"]');
-    if (sendBtn) {
-        sendBtn.click();
-        await new Promise(r => setTimeout(r, 1000));
-        return JSON.stringify({success: true});
-    }
-
-    return JSON.stringify({success: false, error: 'no_send_button'});
-})(arguments[0])
-"""
+    ``must_not_send`` is asked again right before the button is pressed. A success only means
+    the page took the message; the caller still has to see it in the conversation.
+    """
+    submitted = _submit_chat_message_background(target_id, text)
+    if submitted.get("success"):
+        return submitted
+    if submitted.get("error") in {"no_response", "parse_error"}:
+        # The page may have sent it although its answer was lost, so it must not be sent again.
+        return {"success": True, "action": "unknown"}
+    filled = _fill_chat_input(target_id, text)
+    if not filled.get("success"):
+        return filled
+    if filled.get("disabled"):
+        return {
+            "success": False, "error": "send_button_unavailable",
+            "history_detail": "消息已填入，但发送按钮不可用，未标记成功",
+        }
+    if must_not_send():
+        return {"success": False, "error": "outside_window"}
+    if not click_at(target_id, ".btn-send:not(.disabled)"):
+        return {
+            "success": False, "error": "send_button_click_failed",
+            "history_detail": "消息已填入，但发送按钮点击失败，未标记成功",
+        }
+    return {"success": True, "action": "typed"}
 
 
 def _detect_job_closed_on_page(target_id: str) -> dict | None:
@@ -778,6 +771,42 @@ def _detect_job_closed_on_page(target_id: str) -> dict | None:
 
         }
     return None
+
+
+# Reads only what is on the page, so a failed send can say what the user should do next.
+_MISSING_CHAT_BUTTON_JS = """
+(() => {
+    const text = (document.body ? document.body.innerText : '').trim();
+    const visible = (el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+    const labels = Array.from(document.querySelectorAll('a, button, [class*="btn"]'))
+        .filter(visible).map((el) => (el.innerText || '').trim()).filter((label) => label && label.length <= 12);
+    const pick = (pattern) => labels.filter((label) => pattern.test(label));
+    return JSON.stringify({
+        success: true,
+        job_page: location.pathname.includes('/job_detail/'),
+        login: location.pathname.startsWith('/web/user') || pick(/^(登录|登录\\/注册|注册\\/登录)$/).length > 0,
+        blank: text.length < 50,
+        actions: Array.from(new Set(pick(/投递|申请|简历|联系|交换|感兴趣|下载|APP/i))).slice(0, 4)
+    });
+})()
+"""
+
+
+def _missing_chat_button_result(target_id: str) -> dict:
+    """Say what the job page showed instead of a chat button."""
+    page = _parse_js_result(evaluate(target_id, _MISSING_CHAT_BUTTON_JS))
+    error, detail = "no_chat_button", "岗位页上没有沟通按钮，请打开原岗位看看是否还在招"
+    if not page.get("success"):
+        detail = "没找到沟通按钮，也没能读出页面内容，请稍后重试"
+    elif page.get("login"):
+        error, detail = "login_required", "BOSS 没有登录，请在 CareerFlow 连接的 Chrome 里登录后重试"
+    elif page.get("blank"):
+        detail = "岗位页打开后是空白的，没有加载出来，请稍后重试"
+    elif not page.get("job_page"):
+        detail = "打开岗位后跳到了别的页面，岗位可能已经下架，请打开原岗位确认"
+    elif page.get("actions"):
+        detail += f"（页面上有：{'、'.join(str(label) for label in page['actions'])}）"
+    return {"success": False, "error": error, "history_detail": detail}
 
 
 def _send_greeting_once(job: dict, greeting: str, throttle_config: dict) -> tuple[dict, str | None]:
@@ -855,11 +884,9 @@ def _send_greeting_once(job: dict, greeting: str, throttle_config: dict) -> tupl
             if result1a.get("error") in {"outside_window", "stopped", "captcha", "rate_limit", "blocked"}:
                 close_tab(target_id)
                 return result1a, None
-            closed_result = _detect_job_closed_on_page(target_id)
+            failure = _detect_job_closed_on_page(target_id) or _missing_chat_button_result(target_id)
             close_tab(target_id)
-            if closed_result:
-                return closed_result, None
-            return {"success": False, "error": "no_chat_button", "history_detail": "无法找到沟通按钮"}, None
+            return failure, None
 
         if _sleep_or_stop(4, stop_event):
             close_tab(target_id)
@@ -1006,28 +1033,12 @@ def _send_greeting_once(job: dict, greeting: str, throttle_config: dict) -> tupl
         if window_closed():
             close_tab(target_id)
             return {"success": False, "error": "outside_window"}, None
-        submit_result = _submit_chat_message_background(target_id, greeting)
+        submit_result = submit_chat_message(target_id, greeting, window_closed)
+        if submit_result.get("error") == "outside_window":
+            close_tab(target_id)
+            return submit_result, None
         if not submit_result.get("success"):
-            input_result = _fill_chat_input(target_id, greeting)
-            if not input_result.get("success"):
-                return input_result, target_id
-            if input_result.get("disabled"):
-                return {
-                    "success": False,
-                    "error": "send_button_unavailable",
-                    "history_detail": "招呼语已填入，但发送按钮不可用，未标记成功",
-
-                }, target_id
-            if window_closed():
-                close_tab(target_id)
-                return {"success": False, "error": "outside_window"}, None
-            if not click_at(target_id, ".btn-send:not(.disabled)"):
-                return {
-                    "success": False,
-                    "error": "send_button_click_failed",
-                    "history_detail": "招呼语已填入，但发送按钮点击失败，未标记成功",
-
-                }, target_id
+            return submit_result, target_id
 
         for _ in range(max(1, verification_attempts)):
             if _sleep_or_stop(0.5, stop_event):
@@ -1318,6 +1329,13 @@ def send_greetings(config: dict, force: bool = False, db_path=None) -> int:
                         backoff.record_success()
                     else:
                         error = result_data.get("error", "unknown")
+                        if error == "login_required":
+                            # Nothing was sent and the job is fine: keep it queued, and stop before
+                            # every following job runs into the same page.
+                            console.print(f"\n[yellow]{result_data.get('history_detail', '')}[/yellow]")
+                            send_report["attempted_count"] -= 1
+                            send_report["stop_reason"] = error
+                            break
                         if error in {"daily_platform_page_limit", "persistent_risk_lock"}:
                             send_report["stop_reason"] = error
                             console.print("[yellow]为了账户安全，已达到平台页面访问上限或仍处于风险冷却，停止投递[/yellow]")

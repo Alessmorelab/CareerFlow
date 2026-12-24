@@ -27,6 +27,8 @@ _scoped_browser: ContextVar[dict | None] = ContextVar("careerflow_browser_config
 _runtime_lock = RLock()
 _runtime_processes: dict[int, subprocess.Popen] = {}
 _runtime_tokens: dict[int, str] = {}
+# Which port replaced a configured one that another program holds.
+_fallback_ports: dict[tuple[str, ...], int] = {}
 runtime_http = httpx.Client(trust_env=False, follow_redirects=False)
 
 
@@ -376,12 +378,25 @@ def ensure_runtime(config: dict[str, Any] | None = None, wait_seconds: float = 1
         health is not None or not _is_port_available("127.0.0.1", port)
     )
     if needs_fallback:
-        fallback_port = _find_available_runtime_port(browser)
-        if fallback_port is None:
-            return False
-        _switch_runtime_port(config, browser, fallback_port)
-
-    start_runtime(browser, str(node.get("executable") or "node"))
+        # Every task starts from the saved config, so without this each one would leave another runtime behind.
+        env = _runtime_env(browser)
+        key = tuple(env[name] for name in (
+            "CAREERFLOW_BROWSER_PROXY_PORT", "CAREERFLOW_CHROME_PORTS",
+            "CAREERFLOW_ENABLE_PORT_GUARD", "CAREERFLOW_RUNTIME_OUTPUT_DIR",
+        ))
+        with _runtime_lock:
+            fallback_port = _fallback_ports.get(key)
+            process = _runtime_processes.get(fallback_port)
+            if process is None or process.poll() is not None:
+                fallback_port = _find_available_runtime_port(browser)
+            if fallback_port is None:
+                return False
+            _fallback_ports[key] = fallback_port
+            _switch_runtime_port(config, browser, fallback_port)
+            # Inside the lock, so that a second task sees this one as running.
+            start_runtime(browser, str(node.get("executable") or "node"))
+    else:
+        start_runtime(browser, str(node.get("executable") or "node"))
     deadline = time.time() + wait_seconds
     active_port = int(browser.get("proxy_port", 3456))
     # Probe at least once even when a short startup window has just expired.

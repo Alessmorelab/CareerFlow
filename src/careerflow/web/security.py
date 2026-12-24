@@ -2,6 +2,7 @@
 
 import hmac
 import json
+import logging
 import os
 import re
 from ipaddress import ip_address
@@ -9,6 +10,10 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from bottle import Bottle, HTTPResponse, request
+
+from careerflow.config import ConfigError
+
+logger = logging.getLogger(__name__)
 
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -95,7 +100,10 @@ def protect_requests(app, token):
 
 
 def internal_error():
-    return _json_error(500, error="服务处理失败，请稍后重试", trace_id=str(uuid4()))
+    """Report a failure without its details, and keep them in the local log under the same number."""
+    trace_id = uuid4().hex[:8]
+    logger.error("%s %s failed [%s]", request.method, request.path, trace_id, exc_info=True)
+    return _json_error(500, error=f"服务处理失败，请稍后重试（错误编号 {trace_id}）", trace_id=trace_id)
 
 
 class LocalAPI(Bottle):
@@ -108,6 +116,11 @@ class LocalAPI(Bottle):
     def wsgi(self, environ, start_response):
         try:
             return super().wsgi(environ, start_response)
+        except ConfigError as exc:
+            # A hand-edited config.yaml affects every page, so say what to change.
+            error = _json_error(500, error=str(exc), code="invalid_config")
+            start_response(error.status_line, error.headerlist)
+            return [error.body.encode("utf-8")]
         except Exception:  # noqa: BLE001 - WSGI must return a sanitized response for any unexpected route failure.
             error = internal_error()
             start_response(error.status_line, error.headerlist)

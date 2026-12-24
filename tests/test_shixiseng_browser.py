@@ -746,8 +746,8 @@ def test_standalone_preflight_distinguishes_runtime_from_chrome(web):
         assert not result["ok"] and "full_flow_platform" not in checks
         assert checks["browser_runtime"]["status"] == "pass"
         assert checks["chrome_connection"]["status"] == "error"
-        assert "浏览器运行组件已运行，但未连接到开启远程调试的 Chrome" in checks["chrome_connection"]["message"]
-        assert "chrome://inspect" in checks["chrome_connection"]["detail"]
+        assert "还没有连接到 CareerFlow 专用的 Chrome" in checks["chrome_connection"]["message"]
+        assert "打开专用浏览器" in checks["chrome_connection"]["detail"]
         full = web.request("/api/workbench/preflight?mode=full").json()
         assert any(
             c["id"] == "full_flow_platform" and c["status"] == "pass" and "实习僧" in c["detail"]

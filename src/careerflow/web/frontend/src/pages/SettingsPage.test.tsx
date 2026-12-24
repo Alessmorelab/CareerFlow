@@ -41,6 +41,28 @@ afterEach(() => {
 })
 
 describe('SettingsPage', () => {
+  it('opens the matching panel for every tab', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => (
+      new Response(JSON.stringify(String(input).includes('/api/about') ? { version: '9.9.9' } : {}), { status: 200 })
+    )))
+    renderSettings()
+
+    const headings: Record<string, string> = {
+      '平台采集': '多平台搜索与采集配置',
+      'AI 服务与模型': 'AI 服务商与模型配置',
+      '关于与备份': '数据与备份',
+      '简历与档案': '简历与个人求职档案',
+    }
+    const tabs = within(await screen.findByRole('tablist')).getAllByRole('tab')
+    for (const tab of tabs) {
+      fireEvent.click(tab)
+      await waitFor(() => expect(tab.getAttribute('aria-selected')).toBe('true'))
+      const heading = headings[tab.textContent?.trim() || '']
+      if (heading) expect(await screen.findByText(heading)).toBeTruthy()
+    }
+    expect(tabs).toHaveLength(6)
+  })
+
   it('renders 5 tabs, omits /api/config/schema and dedup.history_file, enforces base_url API key guard, and manages blocked companies', async () => {
     let savedConfig: Record<string, any> = {
       profile: { education: '本科', ai_greeting_enabled: true },
@@ -247,7 +269,7 @@ describe('SettingsPage', () => {
         boss: { enabled: true, search: { keywords: ['前端'], cities: ['北京'], max_pages: 3 } },
       },
       collection: { default_order: ['boss'] },
-      ai: { service: 'anthropic', provider: 'anthropic', model: 'claude-sonnet-4-6' },
+      ai: { service: 'anthropic', provider: 'anthropic', model: 'claude-sonnet-5-6' },
       scoring: {},
       throttle: {},
       follow_up: {},

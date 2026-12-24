@@ -204,6 +204,19 @@ def test_history_categories_and_senders(web, history):
             assert [message["sender"] for message in item["messages"]] == ["hr", "me", "system"]
 
 
+@pytest.mark.parametrize("decision", ["replied", "reply_dismissed", "auto_replied", "reply_pending"])
+def test_handled_replies_leave_the_waiting_list(web, history, decision):
+    with closing(get_db(web.db_path)) as db:
+        add_history(db, "pending_reply", decision, "")
+        db.commit()
+
+    waiting = web.request("/api/history?category=pending_reply").json()
+    badge = web.request("/api/history/unresolved-replies/count").json()["count"]
+
+    assert waiting["total"] == len(waiting["items"]) == badge == (1 if decision == "reply_pending" else 0)
+    assert web.request("/api/history?category=all").json()["total"] == len(history) + 1
+
+
 def test_history_pagination_has_stable_total_and_nonoverlapping_slices(web, history):
     all_rows = web.request("/api/history?category=all").json()
     assert all_rows["total"] == len(history)

@@ -1,5 +1,7 @@
 export const queryKeys = {
   health: ['health'] as const,
+  setup: ['setup'] as const,
+  about: ['about'] as const,
   workbench: ['workbench'] as const,
   activity: (days = 7) => ['activity', days] as const,
   topCompanies: (limit = 5) => ['top-companies', limit] as const,

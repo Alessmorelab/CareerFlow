@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Square,
+  Pencil,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { START_ONBOARDING_EVENT } from '@/components/onboarding/OnboardingTour'
@@ -22,11 +23,13 @@ import { PipelineFlow } from '@/components/dashboard/PipelineFlow'
 import { RecentActivity } from '@/components/dashboard/RecentActivity'
 import { JobFilterBar } from '@/components/jobs/JobFilterBar'
 import { OutsourcingBadge } from '@/components/jobs/OutsourcingBadge'
+import { ResumeTuner } from '@/components/resume/ResumeTuner'
 import { JobDetailDrawer } from '@/components/jobs/JobDetailDrawer'
 import { TaskPipelineCard } from '@/components/workbench/TaskPipelineCard'
 import { GreetingReviewCard } from '@/components/workbench/GreetingReviewCard'
 import { HeldBackJobs } from '@/components/workbench/HeldBackJobs'
 import { PreflightPanel } from '@/components/workbench/PreflightPanel'
+import { SetupChecklist } from '@/components/workbench/SetupChecklist'
 import { ApplicationNews } from '@/components/applications/ApplicationNews'
 import { useHealth } from '@/hooks/useHealth'
 import { useWorkbenchStream } from '@/hooks/useWorkbenchStream'
@@ -43,6 +46,7 @@ import {
   useDebouncedValue,
   type JobFilters,
 } from '@/lib/jobFilters'
+import { reasonLabel } from '@/lib/reasons'
 import { getStatusLabel } from '@/lib/status'
 import {
   SUPPORTED_PLATFORMS,
@@ -79,7 +83,7 @@ type StatsScope = 'today' | 'total'
 const MODES: Array<{ mode: WorkbenchMode; title: string; description: string }> = [
   { mode: 'full', title: '运行全流程', description: '采集、AI 评分与监测，投递前人工确认' },
   { mode: 'collect', title: '单独采集', description: '按平台与关键词搜索并入库岗位' },
-  { mode: 'monitor', title: '单独监测', description: '持续检查 BOSS 的 HR 回复、简历请求和实习僧的投递进度' },
+  { mode: 'monitor', title: '单独监测', description: '持续检查 HR 回复、简历请求和投递进度' },
 ]
 
 const KPI_ITEMS = [
@@ -99,6 +103,13 @@ const FUNNEL_STAGES = [
 ]
 
 const TERMINAL_TASK_STATUSES = new Set(['completed', 'failed', 'stopped'])
+
+function preflightProblems(checks: PreflightCheck[]) {
+  return checks
+    .filter(check => check.status === 'error')
+    .map(check => [check.message, check.detail].filter(Boolean).join('：'))
+    .join('；')
+}
 
 function scoreTone(score: number) {
   if (!score) return 'text-muted'
@@ -136,7 +147,7 @@ async function parsePreflightResponse(res: Response) {
   try {
     data = rawText ? JSON.parse(rawText) : {}
   } catch {
-    const message = `无法解析预检响应（HTTP ${res.status}）`
+    const message = '没有拿到检查结果'
     return {
       ok: false,
       messages: [message],
@@ -153,8 +164,8 @@ async function parsePreflightResponse(res: Response) {
     : []
   if (data.error && !messages.includes(String(data.error))) messages.push(String(data.error))
   const hasActionable = checks.some(check => check.status !== 'pass')
-  if (!res.ok && !hasActionable && messages.length === 0) messages.push(`预检接口返回 ${res.status}`)
-  if (!data.ok && !hasActionable && messages.length === 0) messages.push('后端未返回具体原因')
+  if (!res.ok && !hasActionable && messages.length === 0) messages.push('检查没有完成')
+  if (!data.ok && !hasActionable && messages.length === 0) messages.push('检查没有通过，但没有返回原因')
   if ((!res.ok || !data.ok) && !hasActionable && messages.length > 0) {
     checks.push(
       ...messages.map((message, index) => ({
@@ -162,7 +173,7 @@ async function parsePreflightResponse(res: Response) {
         title: '启动检查',
         status: 'error' as const,
         message,
-        detail: !res.ok ? `接口状态：HTTP ${res.status}，请修复后重新检查。` : '',
+        detail: !res.ok ? '请确认 CareerFlow 还在运行，然后重新检查。' : '',
       })),
     )
   }
@@ -216,7 +227,9 @@ export default function WorkbenchPage() {
   const [preflightChecks, setPreflightChecks] = useState<PreflightCheck[]>([])
   const [preflightMode, setPreflightMode] = useState<WorkbenchMode>('full')
   const [preflightNotice, setPreflightNotice] = useState('')
+  const [setupReady, setSetupReady] = useState(false)
   const [selectedJob, setSelectedJob] = useState<Job | null>(null)
+  const [tuningJobId, setTuningJobId] = useState('')
   const [modePending, setModePending] = useState<WorkbenchMode | null>(null)
   const [sendingGreetingIds, setSendingGreetingIds] = useState<Set<string>>(new Set())
   const [busyGreetingIds, setBusyGreetingIds] = useState<Set<string>>(new Set())
@@ -378,7 +391,7 @@ export default function WorkbenchPage() {
       : await fetch(`/api/workbench/preflight?mode=${mode}`, { cache: 'no-store' })
     const data = await parsePreflightResponse(res)
     setPreflightChecks(data.checks)
-    return data.ok
+    return data
   }
 
   const handleModeClick = async (mode: WorkbenchMode) => {
@@ -404,8 +417,9 @@ export default function WorkbenchPage() {
       const target = MODES.find(item => item.mode === mode)
       setModePending(mode)
       setPreflightNotice('')
-      if (!(await runPreflight(mode))) {
-        toast.warning('启动前预检未通过', '请根据预检提示修复后重试。')
+      const preflight = await runPreflight(mode)
+      if (!preflight.ok) {
+        toast.warning('还不能开始', preflightProblems(preflight.checks))
         return
       }
       await startTask(mode)
@@ -421,8 +435,8 @@ export default function WorkbenchPage() {
     if (modePending) return
     setModePending(preflightMode)
     try {
-      const ok = await runPreflight(preflightMode)
-      if (ok) toast.success('环境预检通过')
+      const { ok } = await runPreflight(preflightMode)
+      if (ok) toast.success('检查通过')
     } catch {
       toast.error('重新检查失败', '请确认 CareerFlow 本地服务仍在运行。')
     } finally {
@@ -451,16 +465,16 @@ export default function WorkbenchPage() {
         // Fall back to full mode when config cannot be read.
       }
       setPreflightNotice(notice)
-      const ok = await runPreflight(targetMode)
+      const { ok } = await runPreflight(targetMode)
       if (ok) {
         if (targetMode === 'collect') {
-          toast.success('单独采集预检通过', '当前已按「单独采集」模式检查运行环境，全流程只支持 BOSS 直聘和实习僧。')
+          toast.success('检查通过', '可以开始单独采集。全流程只支持 BOSS 直聘和实习僧。')
         } else {
-          toast.success('全流程预检通过', '环境就绪，可以启动任务。')
+          toast.success('检查通过', '可以开始任务了。')
         }
       }
     } catch {
-      toast.error('预检失败', '请确认 CareerFlow 本地服务仍在运行。')
+      toast.error('检查失败', '请确认 CareerFlow 本地服务仍在运行。')
     } finally {
       setPreflightRunning(false)
     }
@@ -471,8 +485,9 @@ export default function WorkbenchPage() {
     setModePending(mode)
     setPreflightNotice('')
     try {
-      if (!(await runPreflight(mode, options))) {
-        return { ok: false, error: '启动前预检未通过：请关闭弹窗后按预检提示修复再试。' }
+      const preflight = await runPreflight(mode, options)
+      if (!preflight.ok) {
+        return { ok: false, error: `还不能开始。${preflightProblems(preflight.checks)}` }
       }
       await startTask(mode, options)
       toast.success(mode === 'full' ? '全流程任务已启动' : '岗位采集任务已启动')
@@ -728,7 +743,7 @@ export default function WorkbenchPage() {
             <div>
               <div className="text-sm font-semibold">平台风控冷却中，自动任务已暂停</div>
               <p className="mt-0.5 text-xs leading-5">
-                触发原因：{health.safety_lock.reason || '访问频控或验证码拦截'}
+                触发原因：{reasonLabel(health.safety_lock.reason) || '访问太频繁或需要验证码'}
                 {health.safety_lock.locked_until
                   ? ` · 预计自动解除时间：${new Date(health.safety_lock.locked_until).toLocaleString('zh-CN', { hour12: false })}`
                   : ''}
@@ -746,13 +761,19 @@ export default function WorkbenchPage() {
         <section aria-label="快速上手" className="rounded-2xl border border-card-border bg-card shadow-card p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-[19px] font-semibold leading-7 tracking-tight text-foreground">第一次用？先把三件事配好</h2>
+              <h2 className="text-[19px] font-semibold leading-7 tracking-tight text-foreground">{setupReady ? '都准备好了，可以开始了' : '第一次用？先做完这五步'}</h2>
               <p className="mt-1 text-sm leading-6 text-muted">
-                上传简历、填好搜索关键词和城市、接上 AI 模型，然后检查一遍运行环境就可以开始了。
+                {setupReady
+                  ? '先用下面的“单独采集”试一小批岗位。采集和评分不会投递，发送前都会先问你。'
+                  : '做完一步会自动打勾。所有数据都保存在这台电脑上。'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={() => window.dispatchEvent(new Event(START_ONBOARDING_EVENT))}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => window.dispatchEvent(new Event(START_ONBOARDING_EVENT))}
+              >
                 跟着引导走一遍
               </Button>
               <Button
@@ -763,10 +784,11 @@ export default function WorkbenchPage() {
                 disabled={preflightRunning || Boolean(modePending)}
               >
                 <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
-                {preflightRunning ? '预检中…' : '检查运行环境'}
+                {preflightRunning ? '检查中…' : '检查运行环境'}
               </Button>
             </div>
           </div>
+          <SetupChecklist onReady={setSetupReady} />
           {preflightChecks.some(check => check.status !== 'pass') ? (
             <PreflightPanel
               checks={preflightChecks}
@@ -916,7 +938,7 @@ export default function WorkbenchPage() {
       )}
 
       {/* KPIs + Conversion Funnel */}
-      <section className="space-y-4">
+      {!showGettingStarted && <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[19px] font-semibold leading-7 tracking-tight text-foreground">进度</h2>
           <div className={segmentedTrack}>
@@ -993,7 +1015,7 @@ export default function WorkbenchPage() {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* HR Resume Requests Queue */}
       <section>
@@ -1008,7 +1030,7 @@ export default function WorkbenchPage() {
             <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180" />
           </summary>
           <div className="mt-1 flex items-center justify-between gap-2">
-            <p className="text-sm text-muted">下载定制简历，到原平台发给 HR，再回来点“标记已发送”。</p>
+            <p className="text-sm text-muted">先微调简历并下载，到原平台发给 HR，再回来点“标记已发送”。</p>
             <Button variant="ghost" size="sm" onClick={() => navigate('/outreach')}>
               去沟通页
             </Button>
@@ -1044,14 +1066,20 @@ export default function WorkbenchPage() {
                         <ExternalLink className="mr-1 h-3.5 w-3.5" />
                         打开岗位
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => window.open(`/api/jobs/${job.id}/resume/download`, '_blank')}
-                      >
-                        <Download className="mr-1 h-3.5 w-3.5" />
-                        下载简历
+                      <Button variant="ghost" size="sm" onClick={() => setTuningJobId(job.id)}>
+                        <Pencil className="mr-1 h-3.5 w-3.5" />
+                        微调简历
                       </Button>
+                      {job.resume_path && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => window.open(`/api/jobs/${job.id}/resume/download`, '_blank')}
+                        >
+                          <Download className="mr-1 h-3.5 w-3.5" />
+                          下载简历
+                        </Button>
+                      )}
                       {canResumeSend && (
                         <Button variant="secondary" size="sm" onClick={() => void markResumeSent(job)}>
                           标记已发送
@@ -1432,6 +1460,7 @@ export default function WorkbenchPage() {
       )}
 
 
+      {tuningJobId && <ResumeTuner jobId={tuningJobId} onClose={() => setTuningJobId('')} />}
       <JobDetailDrawer
         job={selectedJob}
         onClose={() => setSelectedJob(null)}

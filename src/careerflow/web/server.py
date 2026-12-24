@@ -1,5 +1,6 @@
 """CareerFlow Bottle application factory and loopback server entry point."""
 
+import logging
 import os
 import secrets
 import time
@@ -7,12 +8,14 @@ from contextlib import closing
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from threading import BoundedSemaphore, Lock, RLock, Thread
-from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer
+from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer, make_server
 
+from careerflow import __version__
 from careerflow.ai.scorer import PendingScoreRequests
 from careerflow.collection_run_store import mark_orphaned_collection_runs_stopped
 from careerflow.config import load_config
 from careerflow.db import get_db, recompute_outsourcing
+from careerflow.logs import configure_logging
 from careerflow.outsourcing import load_rules, rules_version
 from careerflow.scoring_run_store import mark_orphaned_scoring_runs_paused
 from careerflow.web.agent import AgentRoutes
@@ -25,18 +28,22 @@ from careerflow.web.history import HistoryRoutes
 from careerflow.web.jobs import JobRoutes
 from careerflow.web.resume_paths import configured_resume_file
 from careerflow.web.resume_routes import ResumeRoutes
+from careerflow.web.resume_tuning import ResumeTuningRoutes
 from careerflow.web.routing import bind_routes
 from careerflow.web.security import LocalAPI, protect_requests
 from careerflow.web.settings import SettingsRoutes
+from careerflow.web.setup import SetupRoutes
 from careerflow.web.static_routes import StaticRoutes
 from careerflow.web.tasks import WorkbenchTaskRunner
 from careerflow.web.workbench import WorkbenchRoutes
 from careerflow.web.workflow import WorkflowService
 
-FRONTEND_DIR = Path(__file__).parent / "frontend" / "dist"
+logger = logging.getLogger(__name__)
+FRONTEND_DIR = Path(os.environ.get("CAREERFLOW_FRONTEND") or Path(__file__).parent / "frontend" / "dist")
 ROUTE_GROUPS = (
     DashboardRoutes, JobRoutes, HistoryRoutes, WorkbenchRoutes, SettingsRoutes,
-    ApplicationRoutes, AgentRoutes, CityRoutes, ResumeRoutes, StaticRoutes,
+    ApplicationRoutes, AgentRoutes, CityRoutes, ResumeRoutes, ResumeTuningRoutes,
+    SetupRoutes, StaticRoutes,
 )
 
 
@@ -44,7 +51,8 @@ class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     """Handle simultaneous API, asset and event stream requests."""
 
     daemon_threads = True
-    allow_reuse_address = True
+    # Windows would let a second workbench take over a port that is already in use.
+    allow_reuse_address = os.name != "nt"
 
 
 class EventStreamHandler(ServerHandler):
@@ -58,6 +66,9 @@ class EventStreamHandler(ServerHandler):
 class LocalRequestHandler(WSGIRequestHandler):
     def address_string(self):
         return self.client_address[0]
+
+    def log_message(self, format, *args):
+        """The pages poll all day; the log keeps problems, not every request."""
 
     def handle(self):
         self.raw_requestline = self.rfile.readline(65537)
@@ -75,7 +86,8 @@ class LocalRequestHandler(WSGIRequestHandler):
 
 class CareerFlowService(
     CommonServices, WorkflowService, DashboardRoutes, JobRoutes, HistoryRoutes,
-    WorkbenchRoutes, SettingsRoutes, ApplicationRoutes, AgentRoutes, CityRoutes, ResumeRoutes, StaticRoutes,
+    WorkbenchRoutes, SettingsRoutes, ApplicationRoutes, AgentRoutes, CityRoutes, ResumeRoutes, ResumeTuningRoutes,
+    SetupRoutes, StaticRoutes,
 ):
     def __init__(self, *, db_path, config_path, data_dir, frontend_dir=FRONTEND_DIR):
         self.db_path = Path(db_path).resolve()
@@ -89,6 +101,7 @@ class CareerFlowService(
         self.job_mutation_lock = Lock()
         self.config_lock = RLock()
         self.stream_slots = BoundedSemaphore(16)
+        self.shutdown = None
         self._storage_lock = Lock()
         self.greeting_activity = GreetingActivityRegistry()
         self.scoring_requests = PendingScoreRequests()
@@ -179,6 +192,17 @@ def get_csrf_token():
     return app.service.csrf_token
 
 
+def workbench_status(port: int) -> dict | None:
+    """Return the health of a workbench already listening on this port, if it is one."""
+    import httpx
+
+    try:
+        health = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=2, trust_env=False).json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    return health if isinstance(health, dict) and health.get("app") == "CareerFlow" else None
+
+
 def run_server(host="127.0.0.1", port=8686, open_browser=True, *, application=app):
     """Start the loopback web server and resume any saved collection session."""
     if host not in {"127.0.0.1", "localhost"}:
@@ -189,6 +213,16 @@ def run_server(host="127.0.0.1", port=8686, open_browser=True, *, application=ap
             "前端资源未构建：请在 src/careerflow/web/frontend 下执行 "
             "`npm ci && npm run build`（或安装官方发布的 wheel）后重试。"
         )
+    try:
+        httpd = make_server(
+            host, port, application, server_class=ThreadingWSGIServer, handler_class=LocalRequestHandler,
+        )
+    except OSError as exc:
+        raise SystemExit(
+            f"端口 {port} 正被其他程序占用，工作台没有启动。请关闭那个程序，或换一个端口：careerflow web --port {port + 1}"
+        ) from exc
+    configure_logging(service.data_dir)
+    logger.info("Workbench %s started on port %s", __version__, port)
     service.initialize()
     from careerflow.collection_session_store import list_sessions
     for session in list_sessions(service.db_path, active_only=True):
@@ -209,7 +243,11 @@ def run_server(host="127.0.0.1", port=8686, open_browser=True, *, application=ap
 
         Thread(target=launch_browser, daemon=True).start()
 
-    application.run(
-        host=host, port=port, quiet=False, reloader=False,
-        server_class=ThreadingWSGIServer, handler_class=LocalRequestHandler,
-    )
+    service.shutdown = httpd.shutdown
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        logger.info("Workbench stopped")

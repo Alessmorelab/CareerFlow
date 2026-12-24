@@ -34,7 +34,7 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 			collection_options = normalize_collection_options(config, options)
 		except ValueError as exc:
 			collection_options = None
-			checks = [_check("collection_options", "采集参数", "error", str(exc), "请在岗位采集窗口修正平台、关键词、城市或目标数量。", "config")]
+			checks = [_check("collection_options", "采集参数", "error", str(exc), "在采集窗口里改好，或到“系统配置 → 平台采集”补全。", "config")]
 		else:
 			checks = _configuration_checks(mode, config, collection_options)
 			checks.extend(_collection_city_checks(collection_options))
@@ -65,7 +65,7 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 		ai_future = executor.submit(check_ai_connection, deepcopy(config), True)
 		browser_future = executor.submit(check_browser_connection, deepcopy(config), collection_options)
 		for future, fallback in (
-			(ai_future, _check("ai_connection", "AI 接口连接", "error", "AI 接口检测失败", "请检查 AI 设置后重试。", "config")),
+			(ai_future, _check("ai_connection", "AI 接口连接", "error", "AI 接口检测失败", "到“系统配置 → AI 服务与模型”检查后重试。", "config")),
 			(
 				browser_future,
 				_check(
@@ -92,7 +92,7 @@ def collect_preflight_checks(mode: str, config: dict, options: dict | None = Non
 					"全流程采集设置",
 					"error",
 					str(exc),
-					"请在全流程采集设置中选择平台并填写关键词、城市和目标数量。",
+					"到“系统配置 → 平台采集”启用平台，并填写关键词和城市。",
 					"config",
 				)
 			)
@@ -166,7 +166,7 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 				"AI API Key",
 				severity,
 				"尚未填写 AI API Key",
-				"打开“配置 → AI 设置”，填写 API Key 并保存。单独监测仍可启动，但无法生成 AI 回复或定制简历。",
+				"到“系统配置 → AI 服务与模型”填写 API Key 并保存。单独监测仍可启动，但无法生成 AI 回复或定制简历。",
 				"config",
 			)
 		]
@@ -177,7 +177,7 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 				"AI 模型",
 				severity,
 				"尚未填写模型名称",
-				"打开“配置 → AI 设置”，填写接口支持的模型名称。",
+				"到“系统配置 → AI 服务与模型”填写接口支持的模型名称。",
 				"config",
 			)
 		]
@@ -190,7 +190,7 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 				"AI Base URL",
 				severity,
 				"兼容 API 缺少 Base URL",
-				"打开“配置 → AI 设置”，填写服务商提供的 Base URL。",
+				"到“系统配置 → AI 服务与模型”填写服务商提供的 Base URL。",
 				"config",
 			)
 		]
@@ -282,7 +282,7 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 				severity,
 				"AI 请求尚未发出：本地 Python/HTTPX 运行环境异常",
 				f"当前 Python {sys.version.split()[0]}、HTTPX {httpx.__version__}、CareerFlow {__version__}；"
-				"请使用稳定版 Python 3.11、3.12 或 3.13，并重新创建虚拟环境。",
+				"请换用正式版 Python（3.10 到 3.13）并重新安装。",
 			)
 		]
 
@@ -337,7 +337,7 @@ def _check_ai_connection(config: dict, required: bool) -> list[dict[str, str]]:
 				"ai_connection",
 				"AI 接口连接",
 				severity,
-				"AI 接口未返回有效 JSON（可能是网页或错误的 Base URL）",
+				"AI 服务没有正常回答，Base URL 可能填错了",
 				"请核对 Base URL 是否指向 API 地址（例如补充 /v1 路径），然后重新检测。",
 				"config",
 			)
@@ -366,7 +366,7 @@ def _python_runtime_checks() -> list[dict[str, str]]:
 			"warning",
 			"当前使用的是 Python 预发布版本",
 			f"检测到 Python {sys.version.split()[0]}；预发布解释器可能与 HTTP 客户端不兼容。"
-			"请使用稳定版 Python 3.11、3.12 或 3.13，并重新创建虚拟环境。",
+			"请换用正式版 Python（3.10 到 3.13）并重新安装。",
 		)
 	]
 
@@ -395,27 +395,27 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 				"浏览器运行组件",
 				"error",
 				"缺少可用的 Node.js",
-				"CareerFlow 无法启动浏览器连接组件，请安装 Node.js 22+ 后重启。",
+				"请从 https://nodejs.org 安装 Node.js 22 或更新版本，然后重启 CareerFlow。",
 				"browser",
 			)
 		)
 	else:
 		if any("non-CareerFlow" in error for error in errors):
 			message = "浏览器连接端口被其他程序占用"
-			detail = "请停止占用本地 Runtime 端口的程序，或修改 browser.proxy_port 后重启。"
+			detail = "请关闭占用端口的程序，或在 config.yaml 里换一个 browser.proxy_port 后重启。"
 		else:
 			message = "CareerFlow 浏览器运行组件未启动"
-			detail = "请重新启动 CareerFlow；若仍失败，运行 careerflow connect 查看终端诊断。"
+			detail = "请重启 CareerFlow。仍然不行时，到“系统配置 → 关于与备份”下载诊断信息查看原因。"
 		checks.append(_check("browser_runtime", "浏览器运行组件", "error", message, detail, "browser"))
 
 	if result.get("runtime") and not result.get("chrome"):
 		checks.append(
 			_check(
 				"chrome_connection",
-				"Chrome 远程调试",
+				"专用浏览器",
 				"error",
-				"浏览器运行组件已运行，但未连接到开启远程调试的 Chrome",
-				"浏览器运行组件已运行，但未连接到开启远程调试的 Chrome（请打开调试版 Chrome，访问 chrome://inspect/#remote-debugging 并开启 Allow remote debugging，登录对应平台后重新检查）。",
+				"还没有连接到 CareerFlow 专用的 Chrome",
+				"点“打开专用浏览器”，在弹出的 Chrome 窗口里登录招聘平台，然后重新检查。",
 				"browser",
 			)
 		)
@@ -435,7 +435,7 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 					"浏览器类型",
 					"error",
 					f"当前连接的不是 Google Chrome（{detected_browser}）",
-					"请关闭当前调试连接，改用 Google Chrome 开启远程调试后重新检测。",
+					"请关闭那个浏览器，再点“打开专用浏览器”。",
 					"browser",
 				)
 			)
@@ -445,10 +445,10 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 			checks.append(
 				_check(
 					"chrome_connection",
-					"Chrome 远程调试",
+					"专用浏览器",
 					"pass",
 					f"Google Chrome 已连接{product_text}",
-					"远程调试连接正常。",
+					"连接正常。",
 				)
 			)
 
@@ -464,14 +464,20 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 			boss_tab = result.get("boss_tab")
 			if boss_tab:
 				url = str(boss_tab.get("url") or "")
-				if any(marker in url.lower() for marker in ("/login", "/user/", "signin")):
+				page_state = str((result.get("boss_page") or {}).get("status") or "")
+				if page_state == "blocked":
+					checks.append(_check(
+						"boss_blocked", "BOSS 直聘页面", "error", "BOSS 直聘要求完成验证",
+						"请在专用 Chrome 窗口里自己完成验证，然后重新检查。", "browser",
+					))
+				elif page_state == "login_required" or any(marker in url.lower() for marker in ("/login", "/user/", "signin")):
 					checks.append(
 						_check(
 							"boss_login",
 							"BOSS 直聘登录",
-							"warning",
-							"BOSS 直聘可能尚未登录",
-							"请在已连接的 Google Chrome 中完成登录，再开始任务。",
+							"error",
+							"BOSS 直聘还没有登录",
+							"请在专用 Chrome 窗口里登录后重新检查。",
 							"browser",
 						)
 					)
@@ -481,8 +487,8 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 							"boss_tab",
 							"BOSS 直聘页面",
 							"pass",
-							"已发现 BOSS 直聘页面",
-							"请确认该页面已登录招聘平台账号。",
+							"BOSS 直聘已经登录" if page_state == "ready" else "已发现 BOSS 直聘页面",
+							"" if page_state == "ready" else "请确认该页面已经登录。",
 						)
 					)
 			else:
@@ -492,7 +498,7 @@ def check_browser_connection(config: dict, collection_options: dict | None = Non
 						"BOSS 直聘页面",
 						"warning",
 						"未发现已打开的 BOSS 直聘页面",
-						"请在已连接的 Google Chrome 中打开 www.zhipin.com 并确认已经登录。",
+						"点“打开专用浏览器”会打开 BOSS 直聘，请确认已经登录。",
 						"browser",
 					)
 				)
@@ -547,7 +553,7 @@ def _configuration_checks(mode: str, config: dict, options: dict | None = None) 
 					"简历文件",
 					"error",
 					"尚未配置有效简历",
-					"打开“配置 → 个人信息”，上传 .md、.docx 或 .pdf 简历。",
+					"到“系统配置 → 简历与档案”上传 Word、PDF 或 Markdown 简历。",
 					"config",
 				)
 			)
@@ -571,7 +577,7 @@ def _configuration_checks(mode: str, config: dict, options: dict | None = None) 
 					"搜索关键词",
 					"error",
 					"尚未填写搜索关键词",
-					"打开“配置 → 搜索设置”，至少添加一个岗位关键词。",
+					"到“系统配置 → 平台采集”至少添加一个关键词。",
 					"config",
 				)
 			)
@@ -588,6 +594,12 @@ def _configuration_checks(mode: str, config: dict, options: dict | None = None) 
 	return checks
 
 
+# Where in the settings each problem is fixed.
+SETTINGS_TABS = {
+	"resume": "profile", "ai_credentials": "ai", "ai_model": "ai", "ai_base_url": "ai", "ai_connection": "ai",
+}
+
+
 def _check(
 	check_id: str,
 	title: str,
@@ -596,7 +608,7 @@ def _check(
 	detail: str,
 	action: str = "",
 ) -> dict[str, str]:
-	return {
+	check = {
 		"id": check_id,
 		"title": title,
 		"status": status,
@@ -604,3 +616,6 @@ def _check(
 		"detail": detail,
 		"action": action,
 	}
+	if action == "config":
+		check["tab"] = SETTINGS_TABS.get(check_id, "platforms")
+	return check

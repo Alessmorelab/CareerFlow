@@ -10,7 +10,7 @@ from typing import Any
 
 from careerflow.clock import Clock
 from careerflow.collection.capabilities import DIRECT_APPLY_PLATFORMS, PLATFORM_LABELS
-from careerflow.employment import BOSS_INTERNSHIP_CARD
+from careerflow.employment import BOSS_INTERNSHIP_CARD, recruitment_category
 from careerflow.job_filters import parse_hr_active_days, parse_monthly_salary_k
 from careerflow.job_ids import MAX_JOB_IDS, normalize_job_ids
 from careerflow.outsourcing import (
@@ -24,7 +24,7 @@ from careerflow.outsourcing import (
 )
 
 DB_PATH = Path("data/careerflow.db").resolve()
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _MIGRATION_LOCK = Lock()
 DELETION_PROTECTED_STATUSES = {"sent", "replied", "resume_sent", "needs_resume", "follow_up_sent"}
 GREETING_ALLOWED_STATUSES = {"ready", "approved", "error"}
@@ -130,6 +130,8 @@ def get_db(db_path: Path | None = None) -> sqlite3.Connection:
         conn.execute("PRAGMA foreign_keys=ON")
         if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             with _MIGRATION_LOCK:
+                if value != ":memory:":
+                    _keep_copy_before_upgrade(conn, Path(value))
                 if value != ":memory:" and conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
                     conn.execute("PRAGMA journal_mode=WAL")
                 with immediate_transaction(conn):
@@ -141,6 +143,25 @@ def get_db(db_path: Path | None = None) -> sqlite3.Connection:
     except BaseException:
         conn.close()
         raise
+
+
+def _keep_copy_before_upgrade(conn: sqlite3.Connection, path: Path) -> None:
+    """Copy a database that already holds jobs before its tables change."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    has_jobs = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'").fetchone()
+    if version >= SCHEMA_VERSION or not has_jobs or not conn.execute("SELECT 1 FROM jobs LIMIT 1").fetchone():
+        return
+    target = path.parent / "backups" / f"before-upgrade-v{version}-{path.name}"
+    if target.exists():
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(f"{target.name}.partial")
+    copy = sqlite3.connect(partial)
+    try:
+        conn.backup(copy)
+    finally:
+        copy.close()
+    partial.replace(target)
 
 
 def _execute_schema(conn: sqlite3.Connection, script: str) -> None:
@@ -247,6 +268,7 @@ def _init_tables(conn: sqlite3.Connection) -> None:
     _migrate_outsourcing(conn)
     _migrate_platform_access_events(conn)
     _migrate_employment_source(conn)
+    _migrate_internships(conn)
     _init_scoring_runs(conn)
     _init_collection_runs(conn)
     _init_collect_progress(conn)
@@ -573,11 +595,7 @@ def insert_job_if_new(
         "city": job.get("city", ""),
         "experience": job.get("experience", ""),
         "education": job.get("education", ""),
-        "recruitment_type": (
-            job.get("recruitment_type")
-            if job.get("recruitment_type") in {"campus", "experienced"}
-            else "unknown"
-        ),
+        "recruitment_type": recruitment_category(job),
         "jd": job.get("jd", ""),
         "hr_name": job.get("hr_name", ""),
         "hr_title": job.get("hr_title", ""),
@@ -1476,6 +1494,18 @@ def _migrate_employment_source(conn: sqlite3.Connection) -> None:
                 raise
 
 
+def _migrate_internships(conn: sqlite3.Connection) -> None:
+    """Jobs saved before 实习 was a hiring type of its own were shown as 校招 or 未识别."""
+    if migration_applied(conn, "internships"):
+        return
+    conn.executemany(
+        "UPDATE jobs SET recruitment_type = 'internship' WHERE id = ?",
+        [(row["id"],) for row in conn.execute("SELECT * FROM jobs").fetchall()
+         if recruitment_category(dict(row)) == "internship"],
+    )
+    conn.execute("INSERT INTO schema_migrations(name) VALUES ('internships')")
+
+
 def _init_scoring_runs(conn: sqlite3.Connection) -> None:
     _execute_schema(conn,
         """
@@ -1809,6 +1839,12 @@ def query_history(conn, *, category="all", limit=50, offset=0, job_id=None, plat
         actions = HISTORY_CATEGORIES[category]
         conditions.append(f"h.action IN ({','.join('?' for _ in actions)})")
         params.extend(actions)
+    if category == "pending_reply":
+        # A suggestion that was sent, dismissed or replaced is no longer waiting for anyone.
+        conditions.append(
+            "NOT EXISTS (SELECT 1 FROM history later WHERE later.job_id = h.job_id AND later.id > h.id "
+            "AND later.action IN ('replied', 'reply_dismissed', 'auto_replied', 'reply_pending'))"
+        )
     where = " AND ".join(conditions)
     total = conn.execute(
         f"SELECT COUNT(*) FROM history h JOIN jobs j ON j.id = h.job_id WHERE {where}", params,

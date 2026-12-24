@@ -18,6 +18,11 @@ def companion_pdf_path(markdown_path: Path) -> Path:
 	return Path(markdown_path).with_suffix(".pdf")
 
 
+def companion_docx_path(markdown_path: Path) -> Path:
+	"""Return the sibling .docx path for a stored Markdown resume. Pure."""
+	return Path(markdown_path).with_suffix(".docx")
+
+
 def resolve_configured_resume_files(configured_path: Path) -> tuple[Path, Path]:
 	"""Map a configured resume path to (markdown_path, pdf_path) candidates. Pure.
 
@@ -59,14 +64,21 @@ def write_resume_artifacts(
 	markdown_bytes: bytes,
 	*,
 	original_pdf_bytes: bytes | None,
+	original_docx_bytes: bytes | None = None,
 ) -> Path | None:
-	"""Write Markdown and optionally a companion PDF; remove stale PDF when absent.
+	"""Write Markdown and optionally its original file; remove stale originals when absent.
 
 	Returns the companion PDF path when written, otherwise None.
 	"""
 	markdown_path = Path(markdown_path)
 	markdown_path.parent.mkdir(parents=True, exist_ok=True)
 	_atomic_write_bytes(markdown_path, markdown_bytes)
+
+	docx_path = companion_docx_path(markdown_path)
+	if original_docx_bytes is None:
+		docx_path.unlink(missing_ok=True)
+	else:
+		_atomic_write_bytes(docx_path, original_docx_bytes)
 
 	pdf_path = companion_pdf_path(markdown_path)
 	if original_pdf_bytes is None:
@@ -92,9 +104,9 @@ def _atomic_write_bytes(path: Path, content: bytes) -> None:
 
 @contextmanager
 def restore_resume_on_error(markdown_path: Path):
-	"""Restore the previous pair when publishing the new config fails."""
+	"""Restore the previous files when publishing the new config fails."""
 	with TemporaryDirectory(dir=markdown_path.parent, prefix=".careerflow-resume-") as directory:
-		paths = (markdown_path, companion_pdf_path(markdown_path))
+		paths = (markdown_path, companion_pdf_path(markdown_path), companion_docx_path(markdown_path))
 		backups = []
 		for path in paths:
 			backup = Path(directory) / path.name if path.is_file() else None

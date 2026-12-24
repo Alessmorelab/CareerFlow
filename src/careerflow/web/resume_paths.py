@@ -4,7 +4,7 @@ from pathlib import Path
 
 from bottle import HTTPError, static_file
 
-from careerflow.web.resume_original import resolve_configured_resume_files
+from careerflow.web.resume_original import companion_docx_path, resolve_configured_resume_files
 from careerflow.web.resume_upload import ResumeUploadError
 
 
@@ -30,6 +30,7 @@ def master_resume(value, *, data_dir, base_dir):
     configured = resume_file(value, **check)
     for companion in resolve_configured_resume_files(configured):
         resume_file(companion, **check)
+    resume_file(companion_docx_path(configured), **{**check, "suffixes": {".docx"}})
     return configured
 
 

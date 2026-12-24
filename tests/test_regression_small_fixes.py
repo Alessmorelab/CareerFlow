@@ -71,15 +71,14 @@ class VersionMetadataTests(unittest.TestCase):
             / "Header.tsx"
         ).read_text(encoding="utf-8")
 
-        version = "0.1.0"
+        version = careerflow.__version__
         frontend = ROOT / "src" / "careerflow" / "web" / "frontend"
         package = json.loads((frontend / "package.json").read_text(encoding="utf-8"))
         lock = json.loads((frontend / "package-lock.json").read_text(encoding="utf-8"))
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
         project = pyproject.split("[project]\n", 1)[1].split("\n[", 1)[0]
-        self.assertIn(f'version = "{version}"', project.splitlines())
-        self.assertEqual(careerflow.__version__, version)
+        self.assertIn('dynamic = ["version"]', project.splitlines())  # the package reads __version__
         self.assertEqual(json.loads(health())["version"], version)
         self.assertEqual(package["version"], version)
         self.assertEqual(lock["version"], version)

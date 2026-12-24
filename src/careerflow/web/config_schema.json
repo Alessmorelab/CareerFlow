@@ -74,8 +74,7 @@
       "label": "评分设置",
       "icon": "Star",
       "fields": [
-        {"key": "threshold", "label": "通过阈值", "type": "slider", "min": 0, "max": 100, "default": 70, "description": "低于此分自动过滤"},
-        {"key": "max_candidates", "label": "每轮最大候选数", "type": "number", "min": 1, "max": 100, "default": 20}
+        {"key": "threshold", "label": "通过阈值", "type": "slider", "min": 0, "max": 100, "default": 70, "description": "低于此分自动过滤"}
       ]
     },
     {
@@ -116,7 +115,7 @@
       "fields": [
         {"key": "service", "label": "AI 服务商", "type": "select", "options": ["anthropic", "deepseek", "doubao", "custom"], "default": "anthropic", "description": "支持 Claude、DeepSeek、豆包和其他 OpenAI 兼容接口"},
         {"key": "provider", "label": "接口协议", "type": "select", "options": ["anthropic", "openai_compatible"], "default": "anthropic", "description": "由服务商预设自动选择"},
-        {"key": "model", "label": "模型名称", "type": "text", "default": "claude-sonnet-4-6"},
+        {"key": "model", "label": "模型名称", "type": "text", "default": "claude-sonnet-5-6"},
         {"key": "api_key", "label": "API Key", "type": "password", "description": "填写后优先生效；留空时才读取环境变量"},
         {"key": "base_url", "label": "Base URL", "type": "text", "placeholder": "留空使用默认", "default": "", "description": "填写后优先生效；留空时使用环境变量或服务商默认地址"},
         {"key": "thinking", "label": "Thinking 模式", "type": "select", "options": ["auto", "disabled", "enabled", "off"], "default": "auto", "description": "auto 优先关闭推理输出，不兼容时安全回退；off 不发送 thinking 参数"},
@@ -138,7 +137,6 @@
         {"key": "chat_url", "label": "聊天页 URL", "type": "text", "default": "https://www.zhipin.com/web/geek/chat"},
         {"key": "max_conversations_per_cycle", "label": "每轮最多处理对话数", "type": "number", "min": 1, "max": 20, "default": 5},
         {"key": "max_consecutive_page_failures", "label": "连续页面失败停止阈值", "type": "number", "min": 1, "max": 10, "default": 3},
-        {"key": "max_resume_sends_per_cycle", "label": "每轮最多发简历数", "type": "number", "min": 1, "max": 20, "default": 5},
         {"key": "auto_reply_hr_questions", "label": "检测到 HR 问题时自动回复", "type": "switch", "default": false, "description": "关闭时只生成回复建议，在「沟通与监测」确认后才发送；开启后在发送时间窗口内直接回复"}
       ]
     },

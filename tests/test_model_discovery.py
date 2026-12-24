@@ -303,5 +303,5 @@ def test_preflight_check_ai_connection_rejects_200_html_instead_of_false_pass(ba
     with patch("careerflow.web.preflight.httpx.get", return_value=html) as get:
         checks = check_ai_connection(cfg, required=True)
     assert checks[0]["status"] == "error"
-    assert "JSON" in checks[0]["message"]
+    assert "Base URL 可能填错了" in checks[0]["message"]
     assert [call.args[0] for call in get.call_args_list] == expected_calls

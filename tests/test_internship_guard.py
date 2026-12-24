@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 import subprocess
 import threading
+from contextlib import closing
 from copy import deepcopy
 from unittest.mock import MagicMock, patch
 
@@ -24,7 +25,7 @@ from careerflow.collection.platforms.boss import (
     BossCollector,
     build_boss_filter_query,
 )
-from careerflow.db import get_db, insert_job_if_new
+from careerflow.db import get_db, insert_job, insert_job_if_new
 from careerflow.employment import (
     BOSS_INTERNSHIP_CARD,
     classify_employment,
@@ -912,3 +913,48 @@ def test_start_remembers_the_job_type_choice(filters):
         )
     assert status.startswith("200"), body
     assert normalize_collection_options(saved[0], None)["platforms"]["boss"]["filters"] == filters
+
+
+# --- 实习 as a hiring type in the job pool -------------------------------------------------------------------------
+
+HIRING_TYPES = {
+    "intern": ({"title": "后端实习生", "recruitment_type": "campus"}, "internship"),
+    "by-pay": ({"title": "后端开发", "salary": "150-200元/天", "experience": "5天/周"}, "internship"),
+    "shixiseng": ({"title": "后端开发", "source_platform": "shixiseng"}, "internship"),
+    "campus": ({"title": "后端开发", "recruitment_type": "campus"}, "campus"),
+    "senior": ({"title": "后端开发", "jd": "有实习经验优先", "recruitment_type": "experienced"}, "experienced"),
+    "other": ({"title": "后端开发", "recruitment_type": "made-up"}, "unknown"),
+}
+
+
+def _save_hiring_types(path):
+    with closing(get_db(path)) as conn:
+        for job_id, (fields, _kind) in HIRING_TYPES.items():
+            insert_job(conn, {"id": job_id, "company": "示例公司", "source_platform": "boss", **fields})
+
+
+def _hiring_types(path):
+    with closing(get_db(path)) as conn:
+        return dict(conn.execute("SELECT id, recruitment_type FROM jobs").fetchall())
+
+
+def test_internships_are_a_hiring_type_of_their_own(web):
+    _save_hiring_types(web.db_path)
+    expected = {job_id: kind for job_id, (_fields, kind) in HIRING_TYPES.items()}
+    assert _hiring_types(web.db_path) == expected
+    for kind in ("internship", "campus", "experienced", "unknown"):
+        jobs = web.request(f"/api/jobs?recruitment_type={kind}").json()
+        assert {job["id"] for job in jobs} == {job_id for job_id, value in expected.items() if value == kind}
+    assert web.request("/api/jobs?recruitment_type=other").status == 400
+
+
+def test_jobs_saved_before_the_upgrade_get_the_hiring_type(tmp_path):
+    path = tmp_path / "careerflow.db"
+    _save_hiring_types(path)
+    with closing(get_db(path)) as conn, conn:
+        conn.execute("UPDATE jobs SET recruitment_type = 'unknown' WHERE id IN ('by-pay', 'shixiseng')")
+        conn.execute("UPDATE jobs SET recruitment_type = 'campus' WHERE id = 'intern'")
+        conn.execute("DELETE FROM schema_migrations WHERE name = 'internships'")
+        conn.execute("PRAGMA user_version=2")
+    assert _hiring_types(path) == {job_id: kind for job_id, (_fields, kind) in HIRING_TYPES.items()}
+    assert (tmp_path / "backups/before-upgrade-v2-careerflow.db").is_file()

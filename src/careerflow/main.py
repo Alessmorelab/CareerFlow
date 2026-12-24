@@ -1,12 +1,19 @@
 """CareerFlow CLI - 主入口"""
 
+import os
+import re
+import subprocess
+import sys
+import time
+from copy import deepcopy
 from pathlib import Path
 
 import click
+import httpx
 from rich.console import Console
 
 from careerflow import __version__
-from careerflow.config import load_config, migrate_legacy_credentials
+from careerflow.config import DEFAULTS, ConfigError, load_config, migrate_legacy_credentials
 
 console = Console()
 
@@ -22,15 +29,25 @@ def _project_root() -> Path:
 
 
 def _runtime_base_dir(config_path: Path | None = None) -> Path:
-    """Resolve where config.yaml and data/ should be read from."""
+    """Resolve where config.yaml and data/ should be read from.
+
+    The folder must not depend on where the command happens to be typed, or a second
+    start from another folder would look like all data had been lost.
+    """
     if config_path is not None:
         return config_path.resolve().parent
-    root = _project_root()
-    if (root / "config.yaml").exists():
+    if configured := os.environ.get("CAREERFLOW_HOME"):
+        return Path(configured).expanduser().resolve()
+
+    def in_use(folder: Path) -> bool:
+        return (folder / "config.yaml").exists() or (folder / "data/careerflow.db").exists()
+
+    root, current = _project_root(), Path.cwd()
+    if in_use(root):
         return root
-    if Path("config.yaml").exists():
-        return Path.cwd()
-    return Path.cwd()
+    if in_use(current):
+        return current
+    return root if (root / "pyproject.toml").exists() else Path.home() / ".careerflow"
 
 
 def _is_first_run(config_path: Path | None = None) -> bool:
@@ -46,7 +63,7 @@ def _prompt_setup(port: int = 8686) -> None:
     console.print()
     console.print("[yellow]检测到尚未配置，建议先进入 Web 端完成初始设置：[/yellow]")
     console.print()
-    console.print(f"  [bold]careerflow web[/bold]  →  打开配置面板 (http://127.0.0.1:{port})")
+    console.print(f"  [bold]careerflow start[/bold]  →  打开工作台和专用 Chrome (http://127.0.0.1:{port})")
     console.print()
     console.print("[dim]在面板中可以设置：[/dim]")
     console.print("[dim]  • 简历路径、期望薪资、一票否决词[/dim]")
@@ -65,15 +82,25 @@ def _prompt_setup(port: int = 8686) -> None:
 def cli(ctx: click.Context, config_path: str | None) -> None:
     """CareerFlow - 本地智能求职工作台"""
     ctx.ensure_object(dict)
+    # A Windows console may lack some of the characters printed below.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     path = Path(config_path).resolve() if config_path else None
     base_dir = _runtime_base_dir(path)
     if path is None and (base_dir / "config.yaml").exists():
         path = base_dir / "config.yaml"
     ctx.obj["base_dir"] = base_dir
-    if path is not None:
-        migrate_legacy_credentials(path)
     ctx.obj["config_path"] = path or base_dir / "config.yaml"
-    ctx.obj["config"] = load_config(ctx.obj["config_path"])
+    try:
+        if path is not None:
+            migrate_legacy_credentials(path)
+        ctx.obj["config"] = load_config(ctx.obj["config_path"])
+    except ConfigError as exc:
+        # These two have to work while the settings are broken.
+        if ctx.invoked_subcommand not in {"stop", "restore"}:
+            raise click.ClickException(f"{exc}\n文件位置：{ctx.obj['config_path']}") from exc
+        ctx.obj["config"] = deepcopy(DEFAULTS)
     ctx.obj["config"].update(
         _db_path=base_dir / "data/careerflow.db", _data_dir=base_dir / "data", _config_path=ctx.obj["config_path"],
     )
@@ -293,17 +320,173 @@ def monitor(ctx: click.Context, once: bool, interval: int | None) -> None:
 @click.option("--no-open", is_flag=True, help="不自动打开浏览器")
 @click.pass_context
 def web(ctx: click.Context, port: int, no_open: bool) -> None:
-    """启动 Web Dashboard（本地看板 + 配置管理）"""
-    from careerflow.web.server import create_app, run_server
+    """启动工作台，在当前终端里运行（按 Ctrl+C 停止）"""
+    from careerflow.web.server import create_app, run_server, workbench_status
 
+    url = f"http://127.0.0.1:{port}"
+    if workbench_status(port):
+        console.print(f"[green]✓[/green] CareerFlow 已经在运行：{url}")
+        if not no_open:
+            click.launch(url)
+        return
     data_dir = ctx.obj["base_dir"] / "data"
     application = create_app(
         db_path=data_dir / "careerflow.db", config_path=ctx.obj["config_path"], data_dir=data_dir,
     )
-    console.print("[bold cyan]═══ CareerFlow Web Dashboard ═══[/bold cyan]")
-    console.print(f"[dim]http://127.0.0.1:{port}[/dim]")
-    console.print()
+    console.print(f"[bold cyan]CareerFlow 工作台[/bold cyan]  {url}")
+    console.print(f"[dim]数据保存在 {data_dir}，按 Ctrl+C 停止[/dim]", soft_wrap=True)
     run_server(host="127.0.0.1", port=port, open_browser=not no_open, application=application)
+
+
+def _start_in_background(config_path: Path, data_dir: Path, port: int) -> None:
+    """Start the workbench so that it outlives this terminal, and wait until it answers."""
+    from careerflow.logs import startup_log_path
+    from careerflow.web.server import workbench_status
+
+    output = startup_log_path(data_dir)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    options = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+        if os.name == "nt" else {"start_new_session": True}
+    )
+    command = [
+        sys.executable, "-m", "careerflow.main", "--config", str(config_path), "web", "--no-open", "--port", str(port),
+    ]
+    with open(output, "wb") as stream:
+        process = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, cwd=data_dir.parent,
+            env={**os.environ, "PYTHONUTF8": "1"}, **options,
+        )
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if workbench_status(port):
+            return
+        if process.poll() is not None:
+            break
+        time.sleep(0.2)
+    lines = output.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    raise click.ClickException("\n".join(["工作台没有启动成功。", *lines[-6:], f"完整记录：{output}"]))
+
+
+@cli.command()
+@click.option("--port", "-p", default=8686, help="服务端口（默认 8686）")
+@click.option("--skip-chrome", is_flag=True, help="不打开专用 Chrome，用默认浏览器显示工作台")
+@click.option("--no-open", is_flag=True, help="只在后台启动，不打开任何窗口")
+@click.pass_context
+def start(ctx: click.Context, port: int, skip_chrome: bool, no_open: bool) -> None:
+    """在后台启动工作台，并打开专用 Chrome"""
+    from careerflow.browser import chrome
+    from careerflow.browser.runtime import check_node_available
+    from careerflow.collection.capabilities import configured_platform_order
+    from careerflow.web.server import workbench_status
+
+    config, url = ctx.obj["config"], f"http://127.0.0.1:{port}"
+    if workbench_status(port):
+        console.print("[green]✓[/green] 工作台已经在运行")
+    else:
+        _start_in_background(ctx.obj["config_path"], ctx.obj["base_dir"] / "data", port)
+        console.print("[green]✓[/green] 工作台已启动")
+    if not (node := check_node_available())["available"]:
+        console.print(f"[yellow]![/yellow] 不能连接浏览器：{node['error']}。请从 https://nodejs.org 安装后重新启动。")
+    if skip_chrome and not no_open:
+        click.launch(url)
+    elif not no_open:
+        try:
+            chrome.open_for_platforms(config, configured_platform_order(config))
+            chrome.open_page(config, url)
+            console.print("[green]✓[/green] 专用 Chrome 已打开，请在里面登录招聘平台")
+        except chrome.ChromeError as exc:
+            console.print(f"[yellow]![/yellow] {exc}")
+            click.launch(url)
+    console.print(f"工作台：{url}")
+    console.print("[dim]需要停止时运行 careerflow stop[/dim]")
+
+
+def _stop_workbench(port: int) -> bool:
+    """Ask the workbench on this port to stop. Returns False when none is running."""
+    from careerflow.web.server import workbench_status
+
+    if not workbench_status(port):
+        return False
+    url = f"http://127.0.0.1:{port}"
+    try:
+        with httpx.Client(trust_env=False, timeout=5) as client:
+            token = re.search(r'name="careerflow-csrf-token" content="([^"]+)"', client.get(url).text)
+            response = client.post(f"{url}/api/shutdown", headers={"X-CareerFlow-Token": token[1] if token else ""})
+    except httpx.HTTPError as exc:
+        raise click.ClickException("工作台没有响应停止请求，请稍后再试。") from exc
+    if response.status_code in {404, 405}:
+        raise click.ClickException("正在运行的是旧版本，请先手动关闭它，再启动新版本。")
+    if response.status_code != 200:
+        try:
+            message = response.json()["error"]
+        except (ValueError, KeyError, TypeError):
+            message = "工作台没有响应停止请求，请稍后再试。"
+        raise click.ClickException(message)
+    deadline = time.monotonic() + 15
+    while workbench_status(port):
+        if time.monotonic() > deadline:
+            raise click.ClickException("工作台还没有退出，请稍后再试。")
+        time.sleep(0.2)
+    return True
+
+
+@cli.command()
+@click.option("--port", "-p", default=8686, help="服务端口（默认 8686）")
+def stop(port: int) -> None:
+    """停止工作台（有任务在运行时不会停止）"""
+    if _stop_workbench(port):
+        console.print("[green]✓[/green] 工作台已停止")
+    else:
+        console.print("工作台没有在运行")
+
+
+@cli.command()
+@click.argument("target", required=False, type=click.Path(path_type=Path))
+@click.pass_context
+def backup(ctx: click.Context, target: Path | None) -> None:
+    """把岗位、设置和简历备份成一个文件（不含 API Key）"""
+    from careerflow.backup import backup_name, create_backup
+
+    data_dir = ctx.obj["base_dir"] / "data"
+    if not (data_dir / "careerflow.db").is_file():
+        raise click.ClickException(f"{ctx.obj['base_dir']} 里还没有数据，不需要备份。")
+    target = target or data_dir / "backups" / backup_name()
+    if target.is_dir():
+        target = target / backup_name()
+    if target.exists():
+        raise click.ClickException(f"{target} 已经存在，请换一个文件名。")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(create_backup(
+        db_path=data_dir / "careerflow.db", config_path=ctx.obj["config_path"], data_dir=data_dir,
+    ))
+    target.chmod(0o600)
+    console.print(f"[green]✓[/green] 已备份到 {target}", soft_wrap=True)
+
+
+@cli.command()
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--port", "-p", default=8686, help="工作台端口（默认 8686）")
+@click.option("--yes", is_flag=True, help="不再询问")
+@click.pass_context
+def restore(ctx: click.Context, source: Path, port: int, yes: bool) -> None:
+    """用备份文件替换现在的数据（替换前会先保存一份）"""
+    from careerflow.backup import BackupError, restore_backup
+    from careerflow.web.server import workbench_status
+
+    if workbench_status(port):
+        raise click.ClickException("工作台正在运行，请先运行 careerflow stop。")
+    data_dir = ctx.obj["base_dir"] / "data"
+    if not yes:
+        click.confirm(f"将用备份替换 {data_dir} 里的数据，确定吗？", abort=True)
+    try:
+        kept = restore_backup(
+            source, db_path=data_dir / "careerflow.db", config_path=ctx.obj["config_path"], data_dir=data_dir,
+        )
+    except BackupError as exc:
+        raise click.ClickException(str(exc)) from exc
+    console.print("[green]✓[/green] 已恢复。如果换了电脑，请在系统配置里重新填写 API Key。")
+    console.print(f"[dim]替换前的数据保存在 {kept}[/dim]", soft_wrap=True)
 
 
 if __name__ == "__main__":

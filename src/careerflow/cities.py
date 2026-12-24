@@ -186,7 +186,7 @@ def _response_json(response: Any) -> Any:
 	try:
 		payload = response.json()
 	except Exception as exc:
-		raise CityRefreshError("城市接口返回不是合法 JSON，继续使用本地城市列表") from exc
+		raise CityRefreshError("BOSS 返回的城市数据读不出来，继续使用本地城市列表") from exc
 	return payload
 
 

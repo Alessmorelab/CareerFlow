@@ -17,6 +17,7 @@ from careerflow.db import (
     get_jobs_pending_confirmation,
     get_jobs_ready_to_send,
 )
+from careerflow.reasons import reason_label
 from careerflow.redaction import redact_sensitive
 from careerflow.scoring_run_store import (
     get_scoring_run,
@@ -177,12 +178,12 @@ class WorkflowService:
             )
             self._log(
                 task,
-                f"持续采集结束：累计新增 {len(result['collected_job_ids'])}，原因 {result['state'].get('reason_code', '')}",
+                f"持续采集结束：累计新增 {len(result['collected_job_ids'])}，原因：{reason_label(result['state'].get('reason_code'), '已完成')}",
             )
             if result["status"] == "stopped":
                 task.stop_requested.set()
             elif result["status"] == "failed":
-                raise RuntimeError(f"持续采集失败：{result['state'].get('reason_code', 'session_error')}")
+                raise RuntimeError(f"持续采集失败：{reason_label(result['state'].get('reason_code'))}")
             return
         if "_collection_options" not in config:
             # Preserve the old private executor seam used by legacy callers. New Web
@@ -249,7 +250,7 @@ class WorkflowService:
             "login_required": "BOSS 登录状态失效",
         }
         if stop_reason in {"consecutive_page_failures", "timing_gap", "persistence_error"}:
-            task.stop_reason = f"BOSS 采集技术中断：{stop_reason}，请检查后继续；未写入账号风险锁"
+            task.stop_reason = f"BOSS 采集中断：{reason_label(stop_reason)}。请检查网络和专用 Chrome 窗口后重新采集"
             task.stop_requested.set()
             self._log(task, task.stop_reason)
             return
@@ -897,7 +898,8 @@ class WorkflowService:
         if quota_deferred_count:
             self._log(task, f"{quota_deferred_count} 个岗位因今日发送额度未执行，已保留在“待发送招呼语”")
         if paused_count:
-            self._log(task, f"{paused_count} 个岗位本轮未执行，已保留在“待发送招呼语”")
+            why = f"（{reason_label(report['stop_reason'])}）" if report.get("stop_reason") else ""
+            self._log(task, f"{paused_count} 个岗位本轮未执行{why}，已保留在“待发送招呼语”")
 
         self._finish_delivery(task, report.get("stop_reason"))
 

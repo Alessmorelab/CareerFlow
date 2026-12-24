@@ -70,7 +70,7 @@ export interface Job {
   city: string
   experience: string
   education?: string
-  recruitment_type?: 'campus' | 'experienced' | 'unknown' | string
+  recruitment_type?: 'internship' | 'campus' | 'experienced' | 'unknown' | string
   jd: string
   score: number
   score_reason: string
@@ -343,10 +343,64 @@ export interface PreflightCheck {
   message: string
   detail: string
   action?: 'config' | 'browser' | ''
+  tab?: string
+}
+
+export interface SetupStep {
+  id: 'resume' | 'search' | 'ai' | 'browser' | 'login'
+  title: string
+  done: boolean
+  detail: string
+  action: 'settings' | 'browser' | 'none'
+  tab?: string | null
+}
+
+export interface SetupStatus {
+  ready: boolean
+  steps: SetupStep[]
+}
+
+export interface AboutInfo {
+  version: string
+  data_dir: string
+  log_path: string
 }
 
 export interface TaskLogEntry {
   task_id: string
   line: string
   timestamp: string
+}
+
+export interface ResumeTuningLine {
+  id: string
+  text: string
+  original: string
+  kind: 'heading' | 'title' | 'bullet' | 'text' | 'contact'
+  hidden: boolean
+  /** The sentence sits in a Word table that the Word export cannot change. */
+  word_locked: boolean
+}
+
+export interface ResumeSuggestion {
+  id: string
+  line: string
+  text: string
+  reason: string
+  requirement: string
+  notes: string[]
+  status: 'pending' | 'accepted' | 'rejected'
+}
+
+export interface ResumeTuning {
+  lines: ResumeTuningLine[]
+  /** Bullets that may trade places with each other. */
+  groups: string[][]
+  suggestions: ResumeSuggestion[]
+  gaps: string[]
+  round: number
+  has_word: boolean
+  resume_replaced: boolean
+  added?: number
+  dropped?: number
 }

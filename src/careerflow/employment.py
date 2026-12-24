@@ -121,6 +121,20 @@ def classify_employment(job: Mapping[str, Any]) -> EmploymentType:
     return next(iter(signals)) if len(signals) == 1 else "unknown"
 
 
+RECRUITMENT_LABELS = {"internship": "实习", "campus": "校招", "experienced": "社招"}
+
+
+def recruitment_category(job: Mapping[str, Any]) -> str:
+    """The one hiring type a job is shown and filtered under.
+
+    An internship for new graduates counts as 实习, so 校招 only holds permanent roles.
+    """
+    if job.get("source_platform") == "shixiseng" or classify_employment(job) == "internship":
+        return "internship"
+    value = job.get("recruitment_type")
+    return value if value in RECRUITMENT_LABELS else "unknown"
+
+
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 

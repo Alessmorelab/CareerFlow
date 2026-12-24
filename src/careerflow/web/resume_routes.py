@@ -11,6 +11,7 @@ from careerflow.web.resume_info import (
 )
 from careerflow.web.resume_names import resolve_active_resume_path, select_resume_markdown_filename
 from careerflow.web.resume_original import (
+    companion_docx_path,
     remove_companion_pdf,
     resolve_configured_resume_files,
     restore_resume_on_error,
@@ -112,7 +113,11 @@ class ResumeRoutes:
                 dest = master_resume(self.resume_dir / final_name, data_dir=self.data_dir, base_dir=self.base_dir)
                 original_pdf_bytes = content if upload_keeps_original_pdf(raw_name) else None
                 with restore_resume_on_error(dest):
-                    write_resume_artifacts(dest, stored_content, original_pdf_bytes=original_pdf_bytes)
+                    write_resume_artifacts(
+                        dest, stored_content, original_pdf_bytes=original_pdf_bytes,
+                        # The adjusted resume is written back into this file, so its layout stays.
+                        original_docx_bytes=content if str(raw_name).lower().endswith(".docx") else None,
+                    )
                     config.setdefault("profile", {})["resume_path"] = str(dest)
                     self._write_config(config)
 
@@ -147,6 +152,8 @@ class ResumeRoutes:
                     markdown_path, pdf_path = resolve_configured_resume_files(configured)
                     if markdown_path.is_file() and pdf_path.is_file():
                         remove_companion_pdf(configured)
+                    if markdown_path.is_file():
+                        companion_docx_path(markdown_path).unlink(missing_ok=True)
                 return self._json_response({"success": True})
             except ResumeUploadError as exc:
                 return self._json_response({"error": str(exc)}, 400)

@@ -28,6 +28,7 @@ from careerflow.db import (
     update_job_score,
     update_job_status,
 )
+from careerflow.employment import RECRUITMENT_LABELS
 from careerflow.scoring_selection import select_scoring_jobs, validate_options
 from careerflow.web.resume_paths import configured_resume_file
 
@@ -314,7 +315,7 @@ def _build_scoring_prompt(job: dict, resume: str, config: dict | None = None) ->
         salary=job["salary"],
         experience=job["experience"],
         education=job.get("education", "") or "未识别",
-        recruitment_type={"campus": "校招", "experienced": "社招"}.get(
+        recruitment_type=RECRUITMENT_LABELS.get(
             job.get("recruitment_type", ""), "未识别"
         ),
         candidate_education=config.get("profile", {}).get("education", "") or "未填写",
@@ -322,7 +323,8 @@ def _build_scoring_prompt(job: dict, resume: str, config: dict | None = None) ->
             "campus": "校招",
             "experienced": "社招",
             "both": "校招/社招均可",
-        }.get(config.get("profile", {}).get("recruitment_type", ""), "未填写"),
+        }.get(config.get("profile", {}).get("recruitment_type", ""), "未填写")
+        + ("，接受实习" if config.get("profile", {}).get("allow_internship") is True else ""),
         salary_min=_format_salary_k(salary_min),
         salary_max=_format_salary_k(salary_max),
         salary_ceil=_format_salary_k(salary_ceil),
@@ -547,12 +549,12 @@ def _score_validation_failure_reason(text: str | None) -> str:
         return "AI 未返回评分内容"
     result = _parse_score_response(text)
     if not isinstance(result, dict):
-        return "AI 返回内容无法解析为 JSON"
+        return "AI 没有按要求的格式回答"
     _apply_field_aliases(result)
     missing = [key for key in COMPONENT_LIMITS if key not in result]
     if missing:
-        return "AI 评分 JSON 缺少字段: " + ", ".join(missing)
-    return "AI 评分 JSON 字段值无效（分数或理由不符合格式要求）"
+        return "AI 的回答缺少这些内容：" + ", ".join(missing)
+    return "AI 的回答里分数或理由不符合要求（字段值无效）"
 
 
 def _merge_review_results(first: ScoreResult, review: ScoreResult) -> ScoreResult:

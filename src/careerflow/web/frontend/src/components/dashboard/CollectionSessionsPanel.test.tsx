@@ -16,7 +16,7 @@ it('restores the overnight summary and persists manual continue and stop actions
   })
   vi.stubGlobal('fetch', fetchMock)
   const panel = render(<CollectionSessionsPanel />)
-  await screen.findByText('待处理：需要完成验证码')
+  await screen.findByText('待处理：平台要求完成验证码')
   expect(screen.getByText('北京 2')).toBeTruthy()
   expect(screen.getByText(/采集 10 分钟 · 等待 15 分钟/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '继续采集' }))

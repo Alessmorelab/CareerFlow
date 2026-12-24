@@ -56,7 +56,7 @@ class WorkbenchRoutes:
         try:
             config = self.load_config(self.config_path)
             threshold = config.get("scoring", {}).get("threshold", DEFAULT_SCORE_THRESHOLD)
-            daily_limit = int(config.get("throttle", {}).get("daily_limit", 30) or 30)
+            daily_limit = int(config.get("throttle", {}).get("daily_limit", 30))
             today_sent = count_sent_today(db)
             status = self.task_runner.status()
             return self._json_response(

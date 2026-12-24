@@ -1,8 +1,63 @@
+import atexit
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
 import pytest
 
-from careerflow.web import server
-from careerflow.web.tasks import WorkbenchTaskRunner
-from contract_support import CSRF_TOKEN, Clock, FakeBrowserAdapter, FakeLLMClient, WsgiClient
+# A folder of its own for temporary files, the browser lock among them: a workbench that is
+# running a task on this computer, or a second test process, must not make tests fail.
+_temporary = tempfile.mkdtemp(prefix="careerflow-tests-")
+atexit.register(shutil.rmtree, _temporary, ignore_errors=True)
+os.environ.update(TMPDIR=_temporary, TEMP=_temporary, TMP=_temporary)
+tempfile.tempdir = _temporary
+
+# Tests must never open a window on the developer's screen. These stand-ins are found before the
+# system's own commands; calling one makes the whole run fail.
+_opened = Path(_temporary, "opened-a-window")
+for _command in ("open", "xdg-open"):
+    _stand_in = Path(_temporary, "bin", _command)
+    _stand_in.parent.mkdir(exist_ok=True)
+    _stand_in.write_text(f'#!/bin/sh\necho "{_command} $*" >> "{_opened}"\n', encoding="utf-8")
+    _stand_in.chmod(0o755)
+os.environ["PATH"] = os.pathsep.join([str(_stand_in.parent), os.environ.get("PATH", "")])
+
+# Someone who develops CareerFlow also uses it, so this folder holds their jobs, settings and keys.
+# Without explicit paths CareerFlow works in the current folder: tests get an empty one, set before
+# anything of CareerFlow is imported, and anything that still reaches for the real data fails.
+_repository = Path(__file__).resolve().parents[1]
+_personal = tuple(str(_repository / name) for name in ("data", "config.yaml", ".config.credentials.yaml"))
+_touched = {}
+_workspace = Path(_temporary, "workspace")
+_workspace.mkdir()
+os.chdir(_workspace)
+
+
+def _keep_personal_data_out(event, args):
+    if event in {"sqlite3.connect", "open"} and isinstance(args[0], (str, os.PathLike)):
+        path = os.path.abspath(os.fspath(args[0]))
+        if path.startswith(_personal) and "PYTEST_CURRENT_TEST" in os.environ:
+            _touched.setdefault(os.environ["PYTEST_CURRENT_TEST"], path)
+            raise PermissionError(f"A test must not use the developer's own {path}")
+
+
+sys.addaudithook(_keep_personal_data_out)
+
+from careerflow.web import server  # noqa: E402
+from careerflow.web.tasks import WorkbenchTaskRunner  # noqa: E402
+from contract_support import CSRF_TOKEN, Clock, FakeBrowserAdapter, FakeLLMClient, WsgiClient  # noqa: E402
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session):
+    if _opened.exists():
+        print(f"\nA test tried to open a window: {_opened.read_text(encoding='utf-8')}")
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    if _touched:
+        print("\nTests used the developer's own data:", *(f"{name}: {path}" for name, path in _touched.items()), sep="\n  ")
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def pytest_configure(config):

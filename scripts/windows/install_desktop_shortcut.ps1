@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
 	[string]$ShortcutName = "CareerFlow"
 )
@@ -14,12 +14,12 @@ $IconPath = Join-Path $RepoRoot "assets\careerflow.ico"
 $Shell = New-Object -ComObject WScript.Shell
 $Shortcut = $Shell.CreateShortcut($ShortcutPath)
 $Shortcut.TargetPath = $PowerShell
-$Shortcut.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Launcher`""
+$Shortcut.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Launcher`" -ShowErrors"
 $Shortcut.WorkingDirectory = $RepoRoot
-$Shortcut.Description = "Start the CareerFlow Chrome profile and local workbench"
+$Shortcut.Description = "打开 CareerFlow 工作台和专用 Chrome"
 if (Test-Path -LiteralPath $IconPath) {
 	$Shortcut.IconLocation = "$IconPath,0"
 }
 $Shortcut.Save()
 
-Write-Host "Created desktop shortcut: $ShortcutPath"
+Write-Host "已在桌面创建快捷方式：$ShortcutPath"

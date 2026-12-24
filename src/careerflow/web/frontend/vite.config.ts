@@ -17,6 +17,8 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    emptyOutDir: true
+    emptyOutDir: true,
+    // 界面从本机加载，不需要为网络拆分文件
+    chunkSizeWarningLimit: 1500
   }
 })

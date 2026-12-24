@@ -5,6 +5,7 @@ import {
   Bot,
   Download,
   Globe,
+  Info,
   Loader2,
   Plus,
   Radar,
@@ -24,6 +25,7 @@ import { segmentedItem, segmentedTrack } from '@/components/ui/segmented'
 import { Slider } from '@/components/ui/slider'
 import { TagsInput } from '@/components/ui/tags-input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { AboutPanel } from '@/components/config/AboutPanel'
 import { CityMultiSelect, type CityOption } from '@/components/config/CityMultiSelect'
 import { NATIONWIDE_CITY, PlatformCityMultiSelect, type CityChoice } from '@/components/config/PlatformCityMultiSelect'
 import { ResumeUploadSection } from '@/components/config/ResumeUploadSection'
@@ -46,7 +48,7 @@ const AI_SERVICES = {
     label: 'Claude / Anthropic',
     provider: 'anthropic',
     baseUrl: '',
-    defaultModel: 'claude-sonnet-4-6',
+    defaultModel: 'claude-sonnet-5-6',
     keyEnv: 'ANTHROPIC_API_KEY',
   },
   deepseek: {
@@ -73,7 +75,7 @@ const AI_SERVICES = {
 } as const
 
 type AiService = keyof typeof AI_SERVICES
-export type SettingsTab = 'profile' | 'platforms' | 'ai' | 'scoring_risk' | 'monitor'
+export type SettingsTab = 'profile' | 'platforms' | 'ai' | 'scoring_risk' | 'monitor' | 'about'
 
 const SETTINGS_TABS: Array<{ key: SettingsTab; label: string; icon: typeof UserRound; tour: string }> = [
   { key: 'profile', label: '简历与档案', icon: UserRound, tour: 'tab-profile' },
@@ -81,6 +83,7 @@ const SETTINGS_TABS: Array<{ key: SettingsTab; label: string; icon: typeof UserR
   { key: 'ai', label: 'AI 服务与模型', icon: Bot, tour: 'tab-ai' },
   { key: 'scoring_risk', label: '评分与风控', icon: Shield, tour: 'tab-scoring-risk' },
   { key: 'monitor', label: '监测与跟进', icon: Radar, tour: 'tab-monitor' },
+  { key: 'about', label: '关于与备份', icon: Info, tour: 'tab-about' },
 ]
 
 const BOSS_FILTER_OPTIONS = {
@@ -105,6 +108,7 @@ function resolveInitialTab(params: URLSearchParams): SettingsTab {
     return 'scoring_risk'
   }
   if (tab === 'monitor' || tab === 'follow_up') return 'monitor'
+  if (tab === 'about') return 'about'
   return 'profile'
 }
 
@@ -1375,15 +1379,6 @@ export default function SettingsPage() {
                   max={100}
                 />
               </Field>
-              <Field label="每轮最大候选数">
-                <Input
-                  type="number"
-                  value={config.scoring?.max_candidates || 20}
-                  onChange={e => updateConfig('scoring.max_candidates', Number(e.target.value))}
-                  min={1}
-                  max={100}
-                />
-              </Field>
             </CardContent>
           </Card>
 
@@ -1611,14 +1606,6 @@ export default function SettingsPage() {
                     max={20}
                   />
                 </Field>
-                <Field label="每轮最多发简历数">
-                  <Input
-                    type="number"
-                    value={config.monitor?.max_resume_sends_per_cycle || 5}
-                    onChange={e => updateConfig('monitor.max_resume_sends_per_cycle', Number(e.target.value))}
-                    min={1}
-                  />
-                </Field>
               </div>
               <Field label="聊天页 URL">
                 <Input
@@ -1678,6 +1665,8 @@ export default function SettingsPage() {
           </Card>
         </div>
       )}
+
+      {activeTab === 'about' && <AboutPanel />}
     </div>
   )
 }

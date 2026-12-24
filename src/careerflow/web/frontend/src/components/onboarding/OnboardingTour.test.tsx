@@ -78,7 +78,7 @@ it('walks from the highlighted settings entry across the CareerFlow tour steps',
   await waitFor(() => expect((screen.getByRole('button', { name: '下一步' }) as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: '下一步' }))
   fireEvent.click(screen.getByRole('link', { name: '工作台' }))
-  expect((await screen.findByRole('dialog', { name: '交互引导' })).textContent).toContain('全流程预检')
+  expect((await screen.findByRole('dialog', { name: '交互引导' })).textContent).toContain('检查运行环境')
   fireEvent.click(screen.getByRole('button', { name: '检查运行环境' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '交互引导' })).toBeNull())
 })

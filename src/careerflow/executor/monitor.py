@@ -1,7 +1,6 @@
 """Monitor module - Watch for HR replies, auto-reply, and send resumes."""
 
 import json
-import sqlite3
 import time
 from contextlib import ExitStack, closing
 from datetime import timedelta
@@ -35,7 +34,6 @@ from careerflow.platform_safety import (
     PlatformSafetyStop,
     TransientPlatformAccessGuard,
 )
-from careerflow.redaction import redact_sensitive, sensitive_values
 from careerflow.throttle import RequestThrottle, SendWindowChecker, should_take_day_off
 
 console = Console()
@@ -322,15 +320,16 @@ def _wait_or_stop(config: dict, seconds: float) -> bool:
 
 
 def _wait_for_page_or_stop(target_id: str, config: dict, timeout: float = 10) -> bool:
-    """Wait for page loading without pinning a stopped workbench task."""
-    try:
-        run_cancellable(
-            lambda: wait_for_load(target_id, timeout=timeout),
-            config,
-        )
-    except OperationCancelled:
-        return False
-    return not stop_requested(config)
+    """Wait for page loading without pinning a stopped workbench task.
+
+    Polls in this thread: the browser belongs to the thread that runs the task, so a helper
+    thread would be refused as if another task were using it.
+    """
+    deadline = time.monotonic() + timeout
+    while not stop_requested(config):
+        if wait_for_load(target_id, timeout=0.5) or time.monotonic() >= deadline:
+            return not stop_requested(config)
+    return False
 
 
 def _monitor_safety_guard(config: dict) -> MonitorSafetyGuard:
@@ -736,16 +735,6 @@ def _build_external_reply_detail(
     return json.dumps(payload, ensure_ascii=False)
 
 
-def _build_resume_failure_detail(messages: list[dict], failure_reason: str) -> str:
-    """Build a resume failure payload without mixing system errors into HR text."""
-    payload = json.loads(_build_reply_detail(messages, "", "resume_failed.v2"))
-    payload["system_reason"] = _truncate_text(
-        failure_reason or "定制简历生成失败，未获得更具体的错误信息",
-        2000,
-    )
-    return json.dumps(payload, ensure_ascii=False)
-
-
 def _parse_reply_detail(detail: str) -> dict:
     """Parse structured reply detail, returning an empty dict for legacy text rows."""
     if not isinstance(detail, str) or not detail.strip().startswith("{"):
@@ -877,37 +866,16 @@ def _send_window_open(config: dict) -> bool:
 
 
 def _send_message_in_chat(target_id: str, message: str, config: dict | None = None) -> bool:
-    """Send a text message in the current open chat via Vue handleSubmit."""
-    if config is not None and (stop_requested(config) or not _send_window_open(config)):
-        return False
-    js_send = f"""
-    (() => {{
-        const input = document.querySelector('#chat-input');
-        if (!input) return JSON.stringify({{success: false, error: 'no_input'}});
+    """Send a text message in the chat that is open, the same way as a greeting."""
+    from careerflow.executor.sender import submit_chat_message
 
-        // Find Vue instance
-        let vue = null;
-        let el = input;
-        for (let i = 0; i < 15 && el; i++) {{
-            if (el.__vue__) {{ vue = el.__vue__; break; }}
-            el = el.parentElement;
-        }}
-        if (!vue) return JSON.stringify({{success: false, error: 'no_vue'}});
+    def must_not_send():
+        return config is not None and (stop_requested(config) or not _send_window_open(config))
 
-        input.innerText = {json.dumps(message)};
-        vue._data.enableSubmit = true;
-        vue.handleSubmit();
-        return JSON.stringify({{success: true}});
-    }})()
-    """
-    result = evaluate(target_id, js_send)
-    if not result:
+    if must_not_send():
         return False
-    try:
-        data = json.loads(result) if isinstance(result, str) else result
-        return data.get("success", False)
-    except (json.JSONDecodeError, TypeError):
-        return False
+    result = submit_chat_message(target_id, message, must_not_send)
+    return bool(result.get("success")) and result.get("action") != "unknown"
 
 
 def _open_conversation(job: dict, config: dict) -> str | None:
@@ -1565,35 +1533,12 @@ def _handle_conversation(job: dict, config: dict, conversation: dict | None = No
         # Check if HR is asking for resume
         resume_request_from_card = _has_resume_request_card(messages)
         if _detect_resume_request(messages):
-            console.print("[cyan]    HR要求简历，生成定制化简历...[/cyan]")
+            console.print("[cyan]    HR要求简历，等待你微调后手动发送[/cyan]")
 
             db = resources.enter_context(closing(get_db(configured_db_path(config))))
-            already_generated_resume = _has_generated_resume_for_job(db, job["id"])
-            if already_generated_resume:
-                console.print("[dim]    定制简历已生成过，跳过重复生成和重复记录[/dim]")
+            if _has_open_resume_request(db, job["id"]):
+                console.print("[dim]    该简历请求已记录过，跳过重复记录[/dim]")
                 return "skipped_existing_resume"
-
-            # Generate tailored resume, then hand off to user for manual sending
-            from careerflow.ai.resume import generate_tailored_resume, get_last_resume_failure_reason
-
-            resume_failure_reason = ""
-            try:
-                resume_path = generate_tailored_resume(job["id"], config)
-                if not resume_path:
-                    resume_failure_reason = get_last_resume_failure_reason(job["id"])
-            except OperationCancelled:
-                return "stopped"
-            except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
-                resume_path = None
-                resume_failure_reason = f"生成过程发生异常：{redact_sensitive(exc, sensitive_values(config))}"
-                console.print(f"    定制简历生成异常：{resume_failure_reason}", style="red", markup=False)
-            if stop_requested(config):
-                return "stopped"
-            if resume_path:
-                console.print(f"[bold green]    ✓ 定制简历已生成: {resume_path}[/bold green]")
-                console.print(f"[bold yellow]    ⚠ 请手动发送上述简历给 {job['company']} HR[/bold yellow]")
-            else:
-                console.print("[yellow]    ! 定制简历生成失败，请手动处理[/yellow]")
 
             # Auto-send a portfolio link only when automatic replies are explicitly
             # enabled. Manual-confirmation mode must stay free of outbound messages.
@@ -1623,28 +1568,17 @@ def _handle_conversation(job: dict, config: dict, conversation: dict | None = No
                         portfolio_status = "在线简历发送失败"
                         console.print("[yellow]    ! 在线简历链接发送失败[/yellow]")
 
-            if not resume_path:
-                if stop_requested(config):
-                    return "stopped"
-                history_detail = _build_resume_failure_detail(
-                    messages,
-                    resume_failure_reason or "定制简历生成失败，未获得更具体的错误信息",
-                )
-                db = resources.enter_context(closing(get_db(configured_db_path(config))))
-                add_history(db, job["id"], "resume_failed", history_detail)
-                return "failed"
-
-            # Update status to needs_resume so user knows to send the PDF
+            # Update status to needs_resume so the user can adjust the resume and send it
             if resume_request_from_card:
                 history_detail = _build_reply_detail(
                     messages,
-                    f"附件简历卡片请求已识别，未自动发送在线简历，定制PDF待手动发送: {resume_path}",
+                    "附件简历卡片请求已识别，未自动发送在线简历，请在岗位详情里微调简历后手动发送",
                     "needs_resume.v1",
                 )
             else:
                 history_detail = _build_reply_detail(
                     messages,
-                    f"{portfolio_status}，定制PDF待手动发送: {resume_path}",
+                    f"{portfolio_status}，请在岗位详情里微调简历后手动发送",
                     "needs_resume.v1",
                 )
 
@@ -1882,15 +1816,13 @@ def _has_existing_pending_reply(db, job_id: str, messages: list[dict]) -> bool:
     return pending_fingerprint == _reply_fingerprint_from_messages(messages)
 
 
-def _has_generated_resume_for_job(db, job_id: str) -> bool:
-    """Return true when this job already has a generated resume/request result."""
+def _has_open_resume_request(db, job_id: str) -> bool:
+    """Return true when this request already waits for the user or was answered."""
     row = db.execute(
-        "SELECT status, resume_path FROM jobs WHERE id = ? AND deleted_at IS NULL",
+        "SELECT status FROM jobs WHERE id = ? AND deleted_at IS NULL",
         (job_id,),
     ).fetchone()
-    status = _row_text(row, "status")
-    resume_path = _row_text(row, "resume_path").strip()
-    return status == "resume_sent" or bool(resume_path)
+    return _row_text(row, "status") in {"resume_sent", "needs_resume"}
 
 
 def _has_follow_up_history(db, job_id: str) -> bool:

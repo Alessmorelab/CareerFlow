@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -12,12 +13,14 @@ from threading import Event, Lock, RLock, Thread, Timer
 from typing import Any
 from uuid import uuid4
 
-from careerflow.browser.ownership import browser_execution
+from careerflow.browser.ownership import BrowserBusyError, browser_execution
 from careerflow.browser.runtime import browser_config_context
 from careerflow.clock import Clock
 from careerflow.config import DEFAULT_SEND_WINDOWS
 from careerflow.redaction import redact_sensitive, sensitive_values
 from careerflow.throttle import SendWindowChecker
+
+logger = logging.getLogger(__name__)
 
 MODE_LABELS = {
     "full": "运行全流程",
@@ -94,6 +97,7 @@ class WorkbenchTask:
             self._log_sequence += 1
             self._log_events.append((self._log_sequence, line, timestamp))
             self.updated_at = timestamp
+        logger.info("[%s] %s", self.label, line)
 
     def log_events(self, after: int) -> list[tuple[int, str, str]]:
         with self._lock:
@@ -279,6 +283,8 @@ class WorkbenchTaskRunner:
                     executor(task, config)
         except BaseException as exc:  # noqa: BLE001 - Settle the worker and sanitize even an abnormal thread exit.
             failure = redact_sensitive(exc, task.secrets) or "后台任务异常结束"
+            # Expected stops explain themselves in the task card; the traceback is for the rest.
+            logger.error("[%s] %s", task.label, failure, exc_info=not isinstance(exc, (BrowserBusyError, ValueError)))
         finally:
             with self._lock, task._lock:
                 timer = self._deadline_timers.pop(task.id, None)

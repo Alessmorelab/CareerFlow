@@ -193,8 +193,9 @@ export function JobFilterBar({
           compact={compact}
           value={filters.recruitmentType}
           onChange={value => updateMulti('recruitmentType', value)}
-          placeholder="校社招：全部"
+          placeholder="招聘类型：全部"
           options={[
+            { value: 'internship', label: '实习' },
             { value: 'campus', label: '校招' },
             { value: 'experienced', label: '社招' },
             { value: 'unknown', label: '未识别' },
