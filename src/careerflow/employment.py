@@ -121,6 +121,56 @@ def classify_employment(job: Mapping[str, Any]) -> EmploymentType:
     return next(iter(signals)) if len(signals) == 1 else "unknown"
 
 
+_LISTED_TYPES = {**{name: name for name in _TYPE_NAMES}, "实习生": "实习", "兼职/临时": "兼职"}
+
+
+def chosen_job_type(filters: Any) -> str:
+    """The one 求职类型 chosen for a platform other than BOSS; empty means 不限."""
+    value = _mapping(filters).get("job_type")
+    if isinstance(value, list):
+        value = value[0] if value else ""
+    label = str(value or "").strip()
+    return label if label in _TYPE_NAMES else ""
+
+
+def search_words(keyword: str, job_type: str) -> str:
+    """Ask for the type in words: these sites have no filter code that could be verified."""
+    return f"{keyword} {job_type}" if job_type in {"实习", "兼职"} and job_type not in keyword else keyword
+
+
+def listed_job_type(item: Mapping[str, Any]) -> str:
+    """The type a site states in one of the fields of a search result, if it states just one."""
+    found = set()
+    for value in item.values():
+        for text in value if isinstance(value, list) else [value]:
+            if isinstance(text, str) and text.strip() in _LISTED_TYPES:
+                found.add(_LISTED_TYPES[text.strip()])
+    return found.pop() if len(found) == 1 else ""
+
+
+def job_type_of(job: Mapping[str, Any], listed: str = "") -> str:
+    """全职 / 兼职 / 实习, or empty when unknown. A title outranks the field: many internships are listed as 全职."""
+    kind = classify_employment(job)
+    return next((name for name, value in _TYPE_NAMES.items() if value == kind), "") or listed
+
+
+def job_type_rejection(job: Mapping[str, Any], job_type: str, listed: str = "") -> str:
+    """Why a job does not match the type chosen for this collection run."""
+    if not job_type:
+        return ""
+    title = str(job.get("title") or "")
+    named = [name for name in _TYPE_NAMES if name in title]
+    if len(named) > 1 and classify_employment(job) == "unknown":  # "AI实习生/兼职" takes both
+        return "" if job_type in named else f"求职类型不符：这是{'或'.join(named)}岗位，本次只采集{job_type}"
+    actual = job_type_of(job, listed)
+    if actual == job_type:
+        return ""
+    if actual:
+        return f"求职类型不符：这是{actual}岗位，本次只采集{job_type}"
+    # Ordinary jobs rarely say that they are full-time; internships and part-time jobs always do.
+    return "" if job_type == "全职" else f"没有写明是{job_type}岗位，本次只采集{job_type}"
+
+
 RECRUITMENT_LABELS = {"internship": "实习", "campus": "校招", "experienced": "社招"}
 
 

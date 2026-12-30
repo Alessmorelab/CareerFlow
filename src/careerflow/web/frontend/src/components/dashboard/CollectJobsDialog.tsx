@@ -30,7 +30,7 @@ interface PlatformDraft {
   cityCodes: string
   maxPages: string
   sort: string
-  /** BOSS search filters from the settings page; the dialog itself only changes 求职类型. */
+  /** Search filters from the settings page; the dialog itself only changes 求职类型, for all platforms at once. */
   filters?: Record<string, unknown>
 }
 
@@ -118,7 +118,7 @@ function draftFromConfig(config: Record<string, any> | null, platform: PlatformI
       : '',
     maxPages: String(configured.max_pages || (platform === 'boss' ? 3 : 1)),
     sort: configured.sort || (platform === 'boss' ? 'default' : 'default'),
-    ...(platform === 'boss' ? { filters: configured.filters || {} } : {}),
+    ...(platform === 'shixiseng' ? {} : { filters: configured.filters || {} }),
   }
 }
 
@@ -131,6 +131,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
   const [drafts, setDrafts] = useState(initialDrafts)
   const [order, setOrder] = useState<PlatformId[]>(['boss'])
   const [autoScore, setAutoScore] = useState(false)
+  const [jobType, setJobType] = useState('')
   const [cityPolicy, setCityPolicy] = useState({ enabled: true, warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5 })
   const [continuous, setContinuous] = useState(false)
   const [durationHours, setDurationHours] = useState(8)
@@ -195,6 +196,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         )
         setDrafts(nextDrafts)
         setOrder(nextOrder)
+        setJobType([...nextOrder, ...SUPPORTED_PLATFORMS].map(item => selectedJobType(nextDrafts[item])).find(Boolean) || '')
         setAutoScore(mode === 'full' || config?.collection?.auto_score_default === true)
         setCityPolicy({ enabled: true, warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5, ...(config?.platforms?.boss?.search?.city_yield_policy || config?.search?.city_yield_policy || {}) })
       })
@@ -256,9 +258,12 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
     return () => { cancelled = true }
   }, [open, mode])
 
+  // 实习僧只有实习岗位，选全职或兼职时不参加这次采集。
+  const onlyInternships = (platform: PlatformId) => platform === 'shixiseng' && ['全职', '兼职'].includes(jobType)
   const enabledOrder = useMemo(
-    () => order.filter(platform => drafts[platform].enabled),
-    [drafts, order],
+    () => order.filter(platform => drafts[platform].enabled
+      && !(platform === 'shixiseng' && ['全职', '兼职'].includes(jobType))),
+    [drafts, order, jobType],
   )
 
   if (!open) return null
@@ -268,12 +273,9 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
     setError('')
   }
 
-  const updateJobType = (jobType: string) => {
-    setDrafts(previous => {
-      const { job_type: _previous, ...filters } = previous.boss.filters || {}
-      return { ...previous, boss: { ...previous.boss, filters: jobType ? { ...filters, job_type: [jobType] } : filters } }
-    })
-    setError('')
+  const filtersWithJobType = (draft: PlatformDraft) => {
+    const { job_type: _previous, ...filters } = draft.filters || {}
+    return jobType ? { ...filters, job_type: [jobType] } : filters
   }
 
   const togglePlatform = (platform: PlatformId, enabled: boolean) => {
@@ -347,7 +349,8 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         city_codes: cityCodes,
         max_pages: Number(draft.maxPages),
         sort: draft.sort,
-        ...(platform === 'boss' ? { city_yield_policy: cityPolicy, filters: draft.filters || {} } : {}),
+        ...(platform === 'shixiseng' ? {} : { filters: filtersWithJobType(draft) }),
+        ...(platform === 'boss' ? { city_yield_policy: cityPolicy } : {}),
       }
     }
     if (continuous && (mode !== 'collect' || enabledOrder.join(',') !== 'boss')) {
@@ -382,7 +385,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-[22px] font-semibold leading-8 tracking-tight">{mode === 'full' ? '全流程采集设置' : '岗位采集'}</h2>
-            <p className="mt-1 text-sm leading-6 text-muted">每个平台分别设置求职类型、关键词、城市、页数和排序，按队列依次采集。</p>
+            <p className="mt-1 text-sm leading-6 text-muted">先选求职类型，再选平台。关键词、城市、页数和排序每个平台分别设置。</p>
           </div>
           <Button variant="ghost" size="icon" className="-mr-2 -mt-1" onClick={onClose} disabled={starting} aria-label="关闭"><X className="h-5 w-5" /></Button>
         </div>
@@ -419,13 +422,41 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
           </div>
         )}
 
+        <fieldset className="mt-5">
+          <legend className="text-[15px] font-semibold">求职类型</legend>
+          <div className={cn(segmentedTrack, 'mt-3 grid w-full max-w-md grid-cols-4')}>
+            {['', ...JOB_TYPES].map(type => (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={jobType === type}
+                onClick={() => {
+                  setJobType(type)
+                  setError('')
+                }}
+                className={cn(segmentedItem(jobType === type), 'justify-center')}
+              >
+                {type || '不限'}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs leading-5 text-muted">
+            {!jobType
+              ? '全职、兼职和实习都会采集。'
+              : jobType === '全职'
+                ? '对下面所有平台生效，写明是实习或兼职的岗位不会入库。'
+                : `对下面所有平台生效，只收写明是${jobType}的岗位。前程无忧、智联和猎聘会自动在关键词后加上“${jobType}”搜索。`}
+          </p>
+        </fieldset>
+
         <section aria-label="选择采集平台" className="mt-5">
           <div className="text-[15px] font-semibold">选择平台</div>
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
             {SUPPORTED_PLATFORMS.map(platform => {
-              const enabled = drafts[platform].enabled
               const isReadonly = isReadonlyPlatform(platform)
-              const unavailable = mode === 'full' && isReadonly
+              const wrongType = onlyInternships(platform)
+              const unavailable = (mode === 'full' && isReadonly) || wrongType
+              const enabled = drafts[platform].enabled && !wrongType
               return (
                 <label
                   key={platform}
@@ -444,7 +475,7 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
                   />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold">{PLATFORM_LABELS[platform]}</span>
-                    <span id={`collect-platform-${platform}`} className="mt-0.5 block text-xs text-muted">{isReadonly ? '只读采集' : '支持投递'}</span>
+                    <span id={`collect-platform-${platform}`} className="mt-0.5 block text-xs text-muted">{wrongType ? '只有实习岗位' : isReadonly ? '只读采集' : '支持投递'}</span>
                   </span>
                 </label>
               )
@@ -483,33 +514,6 @@ export function CollectJobsDialog({ open, mode = 'collect', activeTask, onClose,
                   <div className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-accent-foreground">队列 {index + 1}</div>
                 </div>
                 <div className="mt-4 space-y-3">
-                  {platform === 'boss' ? (
-                    <fieldset>
-                      <legend className="text-[13px] font-medium text-foreground">求职类型</legend>
-                      <div className={cn(segmentedTrack, 'mt-1.5 grid w-full grid-cols-4')}>
-                        {['', ...JOB_TYPES].map(type => (
-                          <button
-                            key={type}
-                            type="button"
-                            aria-pressed={selectedJobType(draft) === type}
-                            onClick={() => updateJobType(type)}
-                            className={cn(segmentedItem(selectedJobType(draft) === type), 'justify-center')}
-                          >
-                            {type || '不限'}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="mt-1.5 text-xs leading-5 text-muted">
-                        {selectedJobType(draft)
-                          ? `只采集${selectedJobType(draft)}岗位，详情里写明是其他类型的不会入库。`
-                          : '全职、兼职和实习都会采集。'}
-                      </p>
-                    </fieldset>
-                  ) : (
-                    <p className="text-xs leading-5 text-muted">
-                      {platform === 'shixiseng' ? '求职类型：实习（该平台只有实习岗位）。' : '求职类型：暂不支持在该平台选择。'}
-                    </p>
-                  )}
                   <label className="block text-[13px] [&>input]:mt-1.5 [&>select]:mt-1.5 font-medium text-foreground">关键词（逗号或换行分隔）<Input value={draft.keywords} onChange={event => updateDraft(platform, 'keywords', event.target.value)} placeholder="AI 产品经理, 产品运营" /></label>
                   <div className="space-y-1.5">
                     <div className="text-[13px] font-medium text-foreground">搜索城市</div>

@@ -41,7 +41,7 @@ from careerflow.db import (
     recompute_outsourcing,
     shixiseng_detail_updates,
 )
-from careerflow.employment import internship_config_error
+from careerflow.employment import chosen_job_type, internship_config_error
 from careerflow.job_filters import (
     hr_active_limit_days,
     matching_blocked_company,
@@ -65,8 +65,11 @@ def _normalize_filters(platform: str, filters: Any) -> dict[str, Any]:
     if platform == "boss":
         return normalize_boss_search_filters(filters)
     if platform == "shixiseng":
+        if chosen_job_type(filters) in {"全职", "兼职"}:
+            raise ValueError("实习僧只有实习岗位，求职类型不能选全职或兼职")
         return normalize_shixiseng_search_filters(filters)
-    return {}
+    job_type = chosen_job_type(filters)
+    return {"job_type": [job_type]} if job_type else {}
 
 
 def _clean_strings(values: Any) -> list[str]:
@@ -172,6 +175,10 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
     normalized = validate_collection_options(options)
     if "shixiseng" in normalized["platform_order"] and config.get("profile", {}).get("allow_internship") is not True:
         raise ValueError("采集实习僧岗位前，请在“系统配置 → 简历与档案”里打开“接受实习/管培岗位”。")
+    for platform in normalized["platform_order"]:
+        if platform not in {"boss", "shixiseng"} and config.get("profile", {}).get("allow_internship") is not True \
+                and chosen_job_type(normalized["platforms"][platform]["filters"]) == "实习":
+            raise ValueError("只采集实习岗位前，请在“系统配置 → 简历与档案”里打开“接受实习/管培岗位”。")
     if "boss" in normalized["platform_order"]:
         effective = {"profile": config.get("profile", {}), "platforms": {
             "boss": {"search": {"filters": normalized["platforms"]["boss"]["filters"]}},
@@ -387,6 +394,8 @@ class _SharedProcessor:
             self.progress.duplicate += 1
             self.event()
             return False
+        if self._wrong_type(candidate):
+            return False
         profile = self.config.get("profile", {}) if isinstance(self.config.get("profile"), dict) else {}
         if matched := matching_deal_breaker(candidate.title, profile.get("deal_breakers") or []):
             self.event(message=f"职位名命中排除词：{matched}", increment_filtered=True, filtered_candidate=candidate)
@@ -397,8 +406,17 @@ class _SharedProcessor:
         self.event()
         return True
 
+    def _wrong_type(self, candidate: JobCandidate) -> bool:
+        reason = candidate.job_type_rejection(self.request.job_type)
+        if reason:
+            self.event(message=reason, increment_filtered=True, filtered_candidate=candidate)
+        return bool(reason)
+
     def save(self, candidate: JobCandidate) -> bool:
         self.last_receipt = {"sequence": self.last_receipt["sequence"] + 1, "inserted": False}
+        # Once more with the description, which may state another type than the list did.
+        if self._wrong_type(candidate):
+            return True
         profile = self.config.get("profile", {}) if isinstance(self.config.get("profile"), dict) else {}
         hr_active_limit = hr_active_limit_days(profile)
         if hr_active_limit > 0:

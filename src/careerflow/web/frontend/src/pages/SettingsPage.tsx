@@ -901,6 +901,25 @@ export default function SettingsPage() {
                         </Field>
                       </div>
 
+                      {isReadonlyPlatform(platform) && (
+                        <Field label="求职类型">
+                          <Select
+                            aria-label={`${PLATFORM_LABELS[platform]}求职类型`}
+                            value={Array.isArray(search.filters?.job_type) ? search.filters.job_type[0] || '' : ''}
+                            onChange={event =>
+                              updatePlatformSearch(platform, 'filters.job_type', event.target.value ? [event.target.value] : [])
+                            }
+                          >
+                            <option value="">不限</option>
+                            {BOSS_FILTER_OPTIONS.job_type.map(option => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ))}
+                          </Select>
+                        </Field>
+                      )}
+
                       {platform === 'shixiseng' && (
                         <>
                           <div className="space-y-3 rounded-xl border border-card-border bg-card p-3.5">

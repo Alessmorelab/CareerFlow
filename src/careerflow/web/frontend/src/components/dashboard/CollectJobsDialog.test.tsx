@@ -248,3 +248,44 @@ it('restores the last job type and can go back to 不限', async () => {
   await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
   expect(start.mock.calls[0][0].platforms.boss.filters).toEqual({ degree: ['本科'] })
 })
+
+it('applies one job type to every platform and leaves 实习僧 out of full-time runs', async () => {
+  const search = { keywords: ['AI'], cities: ['上海'], city_codes: { 上海: '020000' } }
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const data = url === '/api/config'
+      ? {
+          platforms: {
+            boss: { enabled: true, search: { ...search, filters: { degree: ['本科'] } } },
+            '51job': { enabled: true, search: { ...search, filters: { job_type: ['实习'] } } },
+            shixiseng: { enabled: true, search },
+          },
+          collection: { default_order: ['boss', '51job', 'shixiseng'] },
+        }
+      : url.startsWith('/api/collection/runs')
+        ? []
+        : { ok: true, cities: [{ name: '上海', code: '020000' }] }
+    return new Response(JSON.stringify(data), { status: 200 })
+  }))
+  const start = vi.fn(async (_options: Record<string, any>) => ({ ok: false, error: '演练' }))
+  render(<CollectJobsDialog open activeTask={null} onClose={vi.fn()} onStart={start} />)
+  await screen.findAllByDisplayValue('AI')
+
+  // One choice for all, starting from what was saved for any platform
+  const types = within(screen.getByRole('group', { name: '求职类型' }))
+  expect(types.getByRole('button', { name: '实习' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: '重新采集' }))
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+  expect(start.mock.calls[0][0].platform_order).toEqual(['boss', '51job', 'shixiseng'])
+  expect(start.mock.calls[0][0].platforms.boss.filters).toEqual({ degree: ['本科'], job_type: ['实习'] })
+  expect(start.mock.calls[0][0].platforms['51job'].filters).toEqual({ job_type: ['实习'] })
+  expect(start.mock.calls[0][0].platforms.shixiseng.filters).toBeUndefined()
+
+  fireEvent.click(types.getByRole('button', { name: '全职' }))
+  expect((screen.getByRole('checkbox', { name: '实习僧' }) as HTMLInputElement).disabled).toBe(true)
+  await waitFor(() => expect((screen.getByRole('button', { name: '重新采集' }) as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: '重新采集' }))
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
+  expect(start.mock.calls[1][0].platform_order).toEqual(['boss', '51job'])
+  expect(start.mock.calls[1][0].platforms['51job'].filters).toEqual({ job_type: ['全职'] })
+})

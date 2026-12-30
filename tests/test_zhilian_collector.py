@@ -564,11 +564,12 @@ class ZhilianResumeCheckpointTests(TestCase):
             patch("careerflow.collection.platforms.zhilian.delete_page_progress"),
         ):
             result = collector.collect(
-                PlatformCollectionRequest("zhilian", ["AI"], ["北京"], {"北京": "530"}, max_pages=1),
+                PlatformCollectionRequest("zhilian", ["AI", "Python"], ["北京"], {"北京": "530"}, max_pages=1),
                 self._hooks(collected, events),
             )
         self.assertEqual(result.status, "completed")
-        self.assertEqual(len(collected), 0)
+        # Only the search that was still open runs.
+        self.assertFalse(any(getattr(job, "source_keyword", "") == "AI" for job in collected))
         skip_events = [e for e in events if e.get("phase") == "completed_keyword"]
         self.assertTrue(any("断点续采" in str(e.get("message", "")) for e in skip_events))
 

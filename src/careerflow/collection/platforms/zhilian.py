@@ -30,7 +30,7 @@ from careerflow.browser import (
     type_text as browser_type_text,
     wait_for_load,
 )
-from careerflow.collection.base import CollectionBlockedError, CollectionError, CollectorHooks
+from careerflow.collection.base import CollectionBlockedError, CollectionError, CollectorHooks, finished_searches_to_skip
 from careerflow.collection.models import JobCandidate, PlatformCollectionRequest, PlatformCollectionResult
 from careerflow.db import (
     delete_page_progress,
@@ -41,6 +41,7 @@ from careerflow.db import (
     prune_page_progress,
     upsert_page_progress,
 )
+from careerflow.employment import listed_job_type, search_words
 from careerflow.job_filters import matching_blocked_company, matching_deal_breaker
 from careerflow.throttle import SendWindowChecker, should_take_day_off
 
@@ -789,6 +790,8 @@ class ZhilianBrowser:
 
 class ZhilianCollector:
     platform = "zhilian"
+    _progress_key = platform
+    _job_type = ""
 
     def __init__(
         self,
@@ -1110,6 +1113,7 @@ class ZhilianCollector:
             jd=jd,
             url=url_str,
             source_keyword=keyword,
+            listed_type=listed_job_type(item),
         )
 
     def _collect_api(
@@ -1150,15 +1154,15 @@ class ZhilianCollector:
                         self._log(hooks, f"智联 {kw} 断点续采：已完成后跳过",
                                   phase="completed_keyword", keyword=kw, city=city)
                         continue
-                    saved_page = get_page_progress(self.safety_conn, "zhilian", city, kw) if self.safety_conn is not None else 0
+                    saved_page = get_page_progress(self.safety_conn, self._progress_key, city, kw) if self.safety_conn is not None else 0
                     start_page = saved_page + 1 if saved_page > 0 else 1
                     if start_page > max_pages:
                         if self.safety_conn is not None:
-                            mark_combo_collected(self.safety_conn, "zhilian", city, kw)
-                            delete_page_progress(self.safety_conn, "zhilian", city, kw)
+                            mark_combo_collected(self.safety_conn, self._progress_key, city, kw)
+                            delete_page_progress(self.safety_conn, self._progress_key, city, kw)
                         continue
 
-                    kw_encoded = quote(kw)
+                    kw_encoded = quote(search_words(kw, self._job_type))
                     api_failed = self._collect_keyword_api(
                         request, hooks, host_target, rate_limiter,
                         city=city, city_id=city_id, kw=kw, kw_encoded=kw_encoded,
@@ -1243,7 +1247,7 @@ class ZhilianCollector:
                     return False
 
             if self.safety_conn is not None:
-                upsert_page_progress(self.safety_conn, "zhilian", city, kw, page)
+                upsert_page_progress(self.safety_conn, self._progress_key, city, kw, page)
 
             if len(jobs_list) < API_PAGE_SIZE:
                 self._log(hooks, f"智联 {kw} 已到末页（本页 {len(jobs_list)} 条 < {API_PAGE_SIZE}），结束本词",
@@ -1251,8 +1255,8 @@ class ZhilianCollector:
                 break
 
         if self.safety_conn is not None:
-            mark_combo_collected(self.safety_conn, "zhilian", city, kw)
-            delete_page_progress(self.safety_conn, "zhilian", city, kw)
+            mark_combo_collected(self.safety_conn, self._progress_key, city, kw)
+            delete_page_progress(self.safety_conn, self._progress_key, city, kw)
         return False
 
     def _api_fetch_enabled(self) -> bool:
@@ -1269,6 +1273,7 @@ class ZhilianCollector:
             pass
 
     def collect(self, request: PlatformCollectionRequest, hooks: CollectorHooks) -> PlatformCollectionResult:
+        self._progress_key, self._job_type = request.progress_key, request.job_type
         if any(not str(request.city_codes.get(city) or "").strip() for city in request.cities):
             return PlatformCollectionResult(self.platform, "failed", "no_valid_city", "智联城市编码未配置")
 
@@ -1285,11 +1290,11 @@ class ZhilianCollector:
         collected_combos: set[tuple[str, str]] = set()
         if self.safety_conn is not None:
             all_keywords = set(request.keywords)
-            prune_collected_combos(self.safety_conn, "zhilian", all_keywords)
-            prune_page_progress(self.safety_conn, "zhilian", all_keywords)
-            collected_combos = get_collected_combos(
-                self.safety_conn, "zhilian", within_hours=self._resume_ttl_hours()
-            )
+            prune_collected_combos(self.safety_conn, self._progress_key, all_keywords)
+            prune_page_progress(self.safety_conn, self._progress_key, all_keywords)
+            collected_combos = finished_searches_to_skip(request, get_collected_combos(
+                self.safety_conn, self._progress_key, within_hours=self._resume_ttl_hours()
+            ))
 
         # API-fetch 优先：尝试 API 模式，不可用时降级到 DOM 模式
         if self._api_fetch_enabled():
@@ -1306,12 +1311,12 @@ class ZhilianCollector:
                                    message=f"智联 {keyword} 断点续采：{self._resume_ttl_hours()}h 内已完成，整词跳过")
                     continue
                 # 页级断点：从上次采到页码的下一页继续
-                saved_page = get_page_progress(self.safety_conn, "zhilian", city, keyword) if self.safety_conn is not None else 0
+                saved_page = get_page_progress(self.safety_conn, self._progress_key, city, keyword) if self.safety_conn is not None else 0
                 start_page = saved_page + 1 if saved_page > 0 else 1
                 if start_page > request.max_pages:
                     if self.safety_conn is not None:
-                        mark_combo_collected(self.safety_conn, "zhilian", city, keyword)
-                        delete_page_progress(self.safety_conn, "zhilian", city, keyword)
+                        mark_combo_collected(self.safety_conn, self._progress_key, city, keyword)
+                        delete_page_progress(self.safety_conn, self._progress_key, city, keyword)
                     hooks.on_event(phase="completed_keyword", keyword=keyword, city=city,
                                    message=f"智联 {keyword} 页级断点已超最大页（{saved_page}/{request.max_pages}），视为已采完，跳过")
                     continue
@@ -1334,7 +1339,7 @@ class ZhilianCollector:
                         try:
                             self.browser.wait_for_load(target_id, timeout=10)
                             if page == start_page:
-                                self._submit_keyword(target_id, keyword)
+                                self._submit_keyword(target_id, search_words(keyword, self._job_type))
                                 if start_page > 1:
                                     self.browser.evaluate(target_id, _build_page_script(page))
                             else:
@@ -1503,14 +1508,14 @@ class ZhilianCollector:
                                 return PlatformCollectionResult(self.platform, "completed", "callback_stopped", "采集回调已停止")
                         # 页级断点：每采完一页立即记录页码
                         if self.safety_conn is not None:
-                            upsert_page_progress(self.safety_conn, "zhilian", city, keyword, page)
+                            upsert_page_progress(self.safety_conn, self._progress_key, city, keyword, page)
                 finally:
                     if target_id:
                         self.browser.close_tab(target_id)
                 # 词结束：标记词级断点 + 清页级断点
                 if self.safety_conn is not None:
-                    mark_combo_collected(self.safety_conn, "zhilian", city, keyword)
-                    delete_page_progress(self.safety_conn, "zhilian", city, keyword)
+                    mark_combo_collected(self.safety_conn, self._progress_key, city, keyword)
+                    delete_page_progress(self.safety_conn, self._progress_key, city, keyword)
         return PlatformCollectionResult(self.platform, "completed", "search_exhausted", "智联搜索结果已采集完毕")
 
     @staticmethod
@@ -1543,5 +1548,5 @@ class ZhilianCollector:
             salary=str(detail.get("salary") or base.salary).strip(), city=str(detail.get("city") or base.city).strip(),
             experience=str(detail.get("experience") or "").strip(), education=str(detail.get("education") or "").strip(),
             jd=str(detail.get("jd") or "").strip(), url=detail_url,
-            source_keyword=base.source_keyword,
+            source_keyword=base.source_keyword, listed_type=base.listed_type,
         )

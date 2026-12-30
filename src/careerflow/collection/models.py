@@ -7,6 +7,7 @@ import re
 from typing import Any, Literal
 
 from careerflow.collection.text import clean_job_description
+from careerflow.employment import chosen_job_type, job_type_of, job_type_rejection
 
 
 PlatformId = Literal["boss", "zhilian", "51job", "liepin", "shixiseng"]
@@ -39,6 +40,16 @@ class PlatformCollectionRequest:
     keyword_start: dict[str, int] = field(default_factory=dict)
     max_jobs: int = 10
 
+    @property
+    def job_type(self) -> str:
+        """The type to check here. BOSS verifies its own filter; 实习僧 lists only internships."""
+        return "" if self.platform in {"boss", "shixiseng"} else chosen_job_type(self.filters)
+
+    @property
+    def progress_key(self) -> str:
+        """Finished searches are remembered per type: a run for 全职 says nothing about 实习."""
+        return f"{self.platform}:{self.job_type}" if self.job_type else self.platform
+
 
 @dataclass
 class JobCandidate:
@@ -63,12 +74,26 @@ class JobCandidate:
     url: str = ""
     source_keyword: str = ""
     employment_source: str = ""
+    listed_type: str = ""  # 全职 / 兼职 / 实习 as stated by the site
 
     @property
     def storage_id(self) -> str:
         if self.platform != "boss":
             return f"{self.platform}:{self.source_job_id}"
         return self.source_job_id
+
+    @property
+    def job_type(self) -> str:
+        return job_type_of(self._type_evidence(), self.listed_type)
+
+    def job_type_rejection(self, job_type: str) -> str:
+        return job_type_rejection(self._type_evidence(), job_type, self.listed_type)
+
+    def _type_evidence(self) -> dict[str, str]:
+        return {
+            "title": self.title, "jd": self.jd, "salary": self.salary, "experience": self.experience,
+            "source_platform": self.platform, "employment_source": self.employment_source,
+        }
 
     def as_job_record(self) -> dict[str, Any]:
         return {
@@ -80,7 +105,7 @@ class JobCandidate:
             "source_city_code": self.city_code,
             "experience": self.experience,
             "education": self.education,
-            "recruitment_type": (
+            "recruitment_type": "internship" if self.job_type == "实习" else (
                 self.recruitment_type
                 if self.recruitment_type in {"campus", "experienced"}
                 else classify_recruitment_type(self.title, self.experience, self.jd)

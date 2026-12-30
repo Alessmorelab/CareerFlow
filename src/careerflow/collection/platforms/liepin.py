@@ -34,7 +34,7 @@ from urllib.parse import quote
 
 from careerflow.ai.prefilter import salary_filter_result
 from careerflow.browser import close_tab, evaluate, navigate as browser_navigate, new_tab, scroll, wait_for_load
-from careerflow.collection.base import CollectionError, CollectorHooks
+from careerflow.collection.base import CollectionError, CollectorHooks, finished_searches_to_skip
 from careerflow.collection.models import JobCandidate, PlatformCollectionRequest, PlatformCollectionResult
 from careerflow.db import (
     delete_page_progress,
@@ -45,6 +45,7 @@ from careerflow.db import (
     prune_page_progress,
     upsert_page_progress,
 )
+from careerflow.employment import listed_job_type, search_words
 from careerflow.job_filters import matching_blocked_company, matching_deal_breaker
 from careerflow.throttle import SendWindowChecker, should_take_day_off
 
@@ -227,6 +228,8 @@ def _is_internship(title: str) -> bool:
 
 class LiepinCollector:
     platform = "liepin"
+    _progress_key = platform
+    _job_type = ""
 
     def __init__(
         self,
@@ -252,7 +255,7 @@ class LiepinCollector:
         code = str(request.city_codes.get(city) or "").strip()
         if not code:
             raise CollectionError("no_valid_city", f"未配置猎聘城市编码：{city}")
-        url = SEARCH_URL.format(keyword=quote(keyword), code=quote(code))
+        url = SEARCH_URL.format(keyword=quote(search_words(keyword, request.job_type)), code=quote(code))
         if page and page > 1:
             url += f"&curPage={page - 1}"
         if request.sort == "newest":
@@ -322,6 +325,7 @@ class LiepinCollector:
             return 24
 
     def collect(self, request: PlatformCollectionRequest, hooks: CollectorHooks) -> PlatformCollectionResult:
+        self._progress_key, self._job_type = request.progress_key, request.job_type
         for city in request.cities:
             if not request.city_codes.get(city):
                 return PlatformCollectionResult(self.platform, "failed", "no_valid_city", f"猎聘城市编码未配置：{city}")
@@ -330,11 +334,11 @@ class LiepinCollector:
         collected_combos: set[tuple[str, str]] = set()
         if self.safety_conn is not None:
             all_keywords = set(request.keywords)
-            prune_collected_combos(self.safety_conn, "liepin", all_keywords)
-            prune_page_progress(self.safety_conn, "liepin", all_keywords)
-            collected_combos = get_collected_combos(
-                self.safety_conn, "liepin", within_hours=self._resume_ttl_hours()
-            )
+            prune_collected_combos(self.safety_conn, self._progress_key, all_keywords)
+            prune_page_progress(self.safety_conn, self._progress_key, all_keywords)
+            collected_combos = finished_searches_to_skip(request, get_collected_combos(
+                self.safety_conn, self._progress_key, within_hours=self._resume_ttl_hours()
+            ))
 
         throttle_cfg = self.config.get("throttle", {}) if isinstance(self.config.get("throttle"), dict) else {}
         send_windows = throttle_cfg.get("send_windows", ["09:00-16:00"])
@@ -353,15 +357,15 @@ class LiepinCollector:
                     continue
                 # 页级断点：从上次采到页码的下一页继续
                 saved_page = (
-                    get_page_progress(self.safety_conn, "liepin", city, keyword, within_hours=self._resume_ttl_hours())
+                    get_page_progress(self.safety_conn, self._progress_key, city, keyword, within_hours=self._resume_ttl_hours())
                     if self.safety_conn is not None
                     else 0
                 )
                 start_page = saved_page + 1 if saved_page > 0 else 1
                 if start_page > request.max_pages:
                     if self.safety_conn is not None:
-                        mark_combo_collected(self.safety_conn, "liepin", city, keyword)
-                        delete_page_progress(self.safety_conn, "liepin", city, keyword)
+                        mark_combo_collected(self.safety_conn, self._progress_key, city, keyword)
+                        delete_page_progress(self.safety_conn, self._progress_key, city, keyword)
                     hooks.on_event(phase="completed_keyword", keyword=keyword, city=city,
                                    message=f"猎聘 {keyword} 页级断点已超最大页（{saved_page}/{request.max_pages}），视为已采完，跳过")
                     continue
@@ -485,12 +489,12 @@ class LiepinCollector:
                                 "猎聘详情页暂时不可用，保留上一完整页断点，下次重试",
                             )
                         if self.safety_conn is not None:
-                            upsert_page_progress(self.safety_conn, "liepin", city, keyword, page)
+                            upsert_page_progress(self.safety_conn, self._progress_key, city, keyword, page)
                 finally:
                     self.browser.close_tab(target_id)
                 if self.safety_conn is not None:
-                    mark_combo_collected(self.safety_conn, "liepin", city, keyword)
-                    delete_page_progress(self.safety_conn, "liepin", city, keyword)
+                    mark_combo_collected(self.safety_conn, self._progress_key, city, keyword)
+                    delete_page_progress(self.safety_conn, self._progress_key, city, keyword)
         return PlatformCollectionResult(self.platform, "completed", "search_exhausted", "猎聘搜索结果已采集完毕")
 
     @staticmethod
@@ -513,6 +517,7 @@ class LiepinCollector:
             education=str(raw.get("education") or "").strip(),
             url=url,
             source_keyword=keyword,
+            listed_type=listed_job_type(raw),
         )
 
     @staticmethod
@@ -534,4 +539,5 @@ class LiepinCollector:
             jd=str(detail.get("jd") or base.jd or "").strip(),
             url=base.url,
             source_keyword=base.source_keyword,
+            listed_type=base.listed_type,
         )
