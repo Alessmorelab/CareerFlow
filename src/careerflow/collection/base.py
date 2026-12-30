@@ -22,6 +22,15 @@ class CollectionError(RuntimeError):
         self.message = message
 
 
+def finished_searches_to_skip(request: PlatformCollectionRequest, finished: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Skip finished searches only to continue an interrupted run.
+
+    When nothing is left, the user is asking for a new look at the same searches.
+    """
+    wanted = {(city, keyword) for city in request.cities for keyword in request.keywords}
+    return set() if wanted <= finished else finished
+
+
 class CollectionBlockedError(CollectionError):
     """The platform requires user action or has blocked the session."""
 

@@ -280,6 +280,13 @@ export function TaskPipelineCard({
         </div>
       )}
 
+      {/* 采集结束后说清结果，特别是一个都没采到的时候 */}
+      {!isRunning && visibleTask.progress?.summary && (
+        <p role="status" className="mt-3 whitespace-pre-line rounded-2xl bg-foreground/[0.05] px-5 py-4 text-sm leading-6 text-foreground">
+          {visibleTask.progress.summary}
+        </p>
+      )}
+
       {/* Platform collection progress */}
       {visibleTask.progress?.platforms && (
         <CollectionProgressPanel progress={visibleTask.progress} />

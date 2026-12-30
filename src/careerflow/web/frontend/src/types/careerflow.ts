@@ -149,6 +149,8 @@ export interface CollectionPlatformProgress {
 }
 
 export interface StructuredTaskProgress {
+  /** How a collection ended, one line per platform. */
+  summary?: string
   current?: number
   total?: number
   label?: string

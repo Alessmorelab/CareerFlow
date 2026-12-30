@@ -35,7 +35,7 @@ from urllib.parse import quote
 
 from careerflow.ai.prefilter import salary_filter_result
 from careerflow.browser import close_tab, evaluate, get_page_targets, new_tab
-from careerflow.collection.base import CollectionBlockedError, CollectorHooks
+from careerflow.collection.base import CollectionBlockedError, CollectorHooks, finished_searches_to_skip
 from careerflow.collection.models import JobCandidate, PlatformCollectionRequest, PlatformCollectionResult
 from careerflow.db import (
     delete_page_progress,
@@ -47,6 +47,7 @@ from careerflow.db import (
     prune_page_progress,
     upsert_page_progress,
 )
+from careerflow.employment import listed_job_type, search_words
 from careerflow.job_filters import matching_blocked_company, matching_deal_breaker
 from careerflow.throttle import SendWindowChecker, should_take_day_off
 
@@ -131,8 +132,10 @@ _GENERIC_ROLE_WORDS = [
     "主管工程师", "负责人工程师", "副总裁", "总经理", "副总经理", "项目经理",
     "部门经理", "团队经理", "负责人", "主管", "经理", "总监", "专员",
     "工程师", "管理员", "顾问", "助理", "实习生", "管培生", "培训生",
-    "专家", "主任", "副总裁", "总裁", "高级", "资深", "初级", "中级", "师",
+    "专家", "主任", "副总裁", "总裁", "高级", "资深", "初级", "中级", "师", "实习", "兼职", "开发", "研发", "应用",
 ]
+# 同一个意思的常见写法，标题用哪一种都算相关。
+_SAME_MEANING = {"ai": ("人工智能", "aigc"), "agent": ("智能体", "agents"), "llm": ("大模型",), "大模型": ("llm",), "智能体": ("agent",)}
 _INTERNSHIP_TITLE_TERMS = ("实习", "intern", "internship", "管培")
 
 
@@ -286,16 +289,21 @@ def _is_relevant_to_keyword(title: str, jd: str, kw: str) -> bool:
     if not cores:
         return True
     t = (title or "").lower()
-    for core in cores:
-        core_l = core.lower()
-        if not core_l:
-            continue
-        if core_l.isascii() and any(c.isalpha() for c in core_l):
-            if re.search(rf"(?<![a-z0-9]){re.escape(core_l)}(?![a-z0-9])", t):
-                return True
-        elif core_l in re.sub(r"\s+", "", t):
-            return True
-    return False
+    compact = re.sub(r"\s+", "", t)
+
+    def says(word: str) -> bool:
+        if word.isascii():
+            return bool(re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", t))
+        return word in compact
+
+    # 词根里的中英文分开找：“AI产品”对得上“AI 助手产品实习生”，但两部分都要出现。
+    return any(
+        all(
+            any(says(word) for word in (part, *_SAME_MEANING.get(part, ())))
+            for part in re.findall(r"[a-z0-9+#.]+|[^a-z0-9+#.\s]+", core.lower())
+        )
+        for core in cores
+    )
 
 
 def _is_internship(title: str, experience: str) -> bool:
@@ -385,6 +393,16 @@ def _reason_code_for(analysis: dict) -> str:
     if analysis.get("signal") == "parse_error":
         return "selector_changed"
     return "rate_limit"
+
+
+def _problem(analysis: dict) -> str:
+    """What went wrong and what the user can do about it."""
+    note = str(analysis.get("note") or "")
+    if "验证" in note:
+        return "前程无忧要求完成验证。请在专用浏览器里打开前程无忧，自己完成验证后再采集。"
+    if "登录" in note:
+        return "前程无忧的登录已失效。请在专用浏览器里登录后再采集。"
+    return f"前程无忧没有正常返回结果，已停止以保护账号，请过一会儿再试（{note}）。"
 
 
 class _ApiRateLimiter:
@@ -495,6 +513,8 @@ def _payload(raw: Any) -> dict[str, Any]:
 
 class Job51Collector:
     platform = "51job"
+    _progress_key = platform
+    _job_type = ""
 
     def __init__(
         self,
@@ -537,6 +557,8 @@ class Job51Collector:
         与正式入库的过滤链保持一致（去重 + 官方三层 + collector 三层），确保
         探针判定的「新增」就是真正会入库的新岗，避免对饱和词误判导致全量翻页。
         """
+        if candidate.job_type_rejection(self._job_type):
+            return False
         # 去重（官方 _SharedProcessor.inspect 会做；探针阶段自身先判断，口径一致）
         if self.safety_conn is not None and job_identity_exists(
             self.safety_conn, candidate.platform, candidate.source_job_id
@@ -617,6 +639,7 @@ class Job51Collector:
             company_industry=(item.get("industryType1Str") or "").strip(),
             url=(item.get("jobHref") or "").strip(),
             source_keyword=keyword,
+            listed_type=listed_job_type(item),
         )
 
     # ---------------------------------------------------------------- 宿主页
@@ -706,6 +729,7 @@ class Job51Collector:
     def collect(
         self, request: PlatformCollectionRequest, hooks: CollectorHooks
     ) -> PlatformCollectionResult:
+        self._progress_key, self._job_type = request.progress_key, request.job_type
         # 城市编码前置校验（fail-closed，与官方一致）
         for city in request.cities:
             if not request.city_codes.get(city):
@@ -718,11 +742,11 @@ class Job51Collector:
         collected_combos: set[tuple[str, str]] = set()
         if self.safety_conn is not None:
             all_keywords = set(request.keywords)
-            prune_collected_combos(self.safety_conn, "51job", all_keywords)
-            prune_page_progress(self.safety_conn, "51job", all_keywords)
-            collected_combos = get_collected_combos(
-                self.safety_conn, "51job", within_hours=self._resume_ttl_hours()
-            )
+            prune_collected_combos(self.safety_conn, self._progress_key, all_keywords)
+            prune_page_progress(self.safety_conn, self._progress_key, all_keywords)
+            collected_combos = finished_searches_to_skip(request, get_collected_combos(
+                self.safety_conn, self._progress_key, within_hours=self._resume_ttl_hours()
+            ))
 
         # 反检测前置：时间窗口 + 随机休息日（复用 CareerFlow throttle 配置）
         throttle_cfg = self.config.get("throttle", {}) if isinstance(self.config.get("throttle"), dict) else {}
@@ -802,16 +826,16 @@ class Job51Collector:
         salary_max: float,
     ) -> None:
         """单个 (城市, 关键词) 的完整闭环：探针 → 保底针 → 饱和跳过 / 热区扫描。"""
-        kw_encoded = quote(kw)
+        kw_encoded = quote(search_words(kw, self._job_type))
 
         # 页级断点续采：读上次采到页码，从 N+1 页继续（中途停止→续采不重翻）
-        saved_page = get_page_progress(self.safety_conn, "51job", city, kw) if self.safety_conn is not None else 0
+        saved_page = get_page_progress(self.safety_conn, self._progress_key, city, kw) if self.safety_conn is not None else 0
         start_page = saved_page + 1 if saved_page > 0 else 1
         # 边界守卫：续采起点已超过最大页（理论上该词已采完），直接标记完成并跳过
         if start_page > max_pages:
             if self.safety_conn is not None:
-                mark_combo_collected(self.safety_conn, "51job", city, kw)
-                delete_page_progress(self.safety_conn, "51job", city, kw)
+                mark_combo_collected(self.safety_conn, self._progress_key, city, kw)
+                delete_page_progress(self.safety_conn, self._progress_key, city, kw)
             self._log(hooks, f"51job {kw} 页级断点已超最大页（{saved_page}/{max_pages}），视为已采完，跳过",
                       phase="completed_keyword", keyword=kw, city=city)
             return
@@ -848,7 +872,7 @@ class Job51Collector:
                         continue
                 raise CollectionBlockedError(
                     _reason_code_for(analysis),
-                    f"51job API 异常（L{analysis['level']} {analysis['signal']}）：{analysis['note']}",
+                    _problem(analysis),
                 )
             if not analysis["jobs"]:
                 self._log(hooks, f"51job {kw} p{pp} 抽查无数据 signal={analysis.get('signal','?')}",
@@ -912,7 +936,7 @@ class Job51Collector:
                             continue
                     raise CollectionBlockedError(
                         _reason_code_for(fp_a),
-                        f"51job API 异常（L{fp_a['level']} {fp_a['signal']}）：{fp_a['note']}",
+                        _problem(fp_a),
                     )
                 if not fp_a["jobs"]:
                     continue
@@ -933,11 +957,16 @@ class Job51Collector:
                     hot_pages.update(range(max(1, fp - 3), min(effective_max, fp + 3) + 1))
                     probe_hits.append(f"p{fp}(+{fp_new})")
 
+        # 没有可收的岗位时也逐个走一遍正式过滤：重复了多少、为什么不符合，都要让用户看到。
+        if not hot_pages:
+            for analysis in probe_cache.values():
+                self._take_page(analysis["jobs"], hooks, city, area, kw, allow_internship, salary_min, salary_max)
+
         # 探针全空 → 饱和，整词跳过（记词级断点 + 清页级断点，避免下次重复探测）
         if not hot_pages:
             if self.safety_conn is not None:
-                mark_combo_collected(self.safety_conn, "51job", city, kw)
-                delete_page_progress(self.safety_conn, "51job", city, kw)
+                mark_combo_collected(self.safety_conn, self._progress_key, city, kw)
+                delete_page_progress(self.safety_conn, self._progress_key, city, kw)
             self._log(hooks, f"51job {kw} 分布式探针全空（已饱和）：命中 {probe_hits or '无'}，跳过 {effective_max} 页",
                       phase="completed_keyword", keyword=kw, city=city)
             return
@@ -983,33 +1012,18 @@ class Job51Collector:
                     break
                 raise CollectionBlockedError(
                     _reason_code_for(analysis),
-                    f"51job API 异常（L{analysis['level']} {analysis['signal']}）：{analysis['note']}",
+                    _problem(analysis),
                 )
 
             jobs_list = analysis["jobs"]
             self._log(hooks, f"51job {kw} 第 {page} 页：{len(jobs_list)} 条（共 {analysis.get('total', 0)}）",
                       phase="saving", keyword=kw, city=city, page=page)
 
-            for item in jobs_list:
-                cand = self._item_to_candidate(item, city, area, kw)
-                if cand is None:
-                    continue
-                # collector 增值层过滤（官方无：实习 / 相关性 / 薪资）
-                filter_reason = self._collector_filter_reason(cand, kw, allow_internship=allow_internship,
-                                                             salary_min=salary_min, salary_max=salary_max)
-                if filter_reason:
-                    hooks.on_event(message=filter_reason, increment_filtered=True, filtered_candidate=cand)
-                    continue
-                # 官方统一层：去重 + title deal_breakers + blocked_company
-                if not hooks.on_list_candidate(cand):
-                    continue
-                # 官方统一层：jd deal_breakers + 入库；返回 False = 应停止
-                if not hooks.on_candidate(cand):
-                    raise CollectionBlockedError("callback_stopped", "采集回调已停止")
+            self._take_page(jobs_list, hooks, city, area, kw, allow_internship, salary_min, salary_max)
 
             # 页级断点：每采完一页立即记录页码
             if self.safety_conn is not None:
-                upsert_page_progress(self.safety_conn, "51job", city, kw, page)
+                upsert_page_progress(self.safety_conn, self._progress_key, city, kw, page)
 
             # 末页判定（可靠版）：本页条数 < 每页上限说明已到末页
             if len(jobs_list) < API_PAGE_SIZE:
@@ -1019,8 +1033,27 @@ class Job51Collector:
 
         # 词结束：标记词级断点 + 清页级断点
         if self.safety_conn is not None:
-            mark_combo_collected(self.safety_conn, "51job", city, kw)
-            delete_page_progress(self.safety_conn, "51job", city, kw)
+            mark_combo_collected(self.safety_conn, self._progress_key, city, kw)
+            delete_page_progress(self.safety_conn, self._progress_key, city, kw)
+
+    def _take_page(self, items, hooks, city, area, kw, allow_internship, salary_min, salary_max) -> None:
+        for item in items:
+            cand = self._item_to_candidate(item, city, area, kw)
+            if cand is None:
+                continue
+            # collector 增值层过滤（官方无：实习 / 相关性 / 薪资）
+            filter_reason = self._collector_filter_reason(
+                cand, kw, allow_internship=allow_internship, salary_min=salary_min, salary_max=salary_max,
+            )
+            if filter_reason:
+                hooks.on_event(message=filter_reason, increment_filtered=True, filtered_candidate=cand)
+                continue
+            # 官方统一层：去重 + 类型 + title deal_breakers + blocked_company
+            if not hooks.on_list_candidate(cand):
+                continue
+            # 官方统一层：jd deal_breakers + 入库；返回 False = 应停止
+            if not hooks.on_candidate(cand):
+                raise CollectionBlockedError("callback_stopped", "采集回调已停止")
 
     @staticmethod
     def _real_last_page(analysis: dict, fallback: int) -> int:

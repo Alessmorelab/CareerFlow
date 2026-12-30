@@ -11,6 +11,7 @@ from careerflow.browser.ownership import browser_released
 from careerflow.collection.base import CollectionError
 from careerflow.collection.capabilities import DIRECT_APPLY_PLATFORMS
 from careerflow.collection.orchestrator import CollectionOrchestrator, normalize_collection_options
+from careerflow.collection.summary import collection_summary
 from careerflow.config import DEFAULT_SCORE_THRESHOLD
 from careerflow.db import (
     get_active_platform_safety_lock,
@@ -216,8 +217,10 @@ class WorkflowService:
             db_path=self.db_path,
             task_id=task.id,
         ).run(config.get("_collection_options"))
+        summary = collection_summary(result.get("platforms", {}))
         task.report(
             details={
+                "summary": summary,
                 "run_id": result.get("run_id", ""),
                 "outcome": result.get("status", "completed"),
                 "platforms": result.get("platforms", {}),
@@ -229,10 +232,9 @@ class WorkflowService:
             self._stop_or_log_boss_collection_reason(task, str(boss_state.get("reason_code") or ""))
             if boss_state.get("status") not in {None, "queued"}:
                 task.context["boss_collection_completed_monotonic"] = time.monotonic()
-        self._log(
-            task,
-            f"本轮采集完成：新增 {len(result.get('collected_job_ids', []))}，状态 {result.get('status', 'completed')}",
-        )
+        self._log(task, f"本轮采集结束：新增 {len(result.get('collected_job_ids', []))} 个")
+        for line in summary.splitlines():
+            self._log(task, line)
         if task.stop_requested.is_set():
             return
 

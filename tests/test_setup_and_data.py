@@ -101,7 +101,9 @@ def test_missing_node_is_explained_instead_of_offering_a_button_that_fails(web):
 
 
 def test_open_browser_reports_chrome_problems(web):
-    with patch("careerflow.browser.chrome.find_chrome", return_value=None):
+    # Without this the developer's own Chrome answers when it happens to be open.
+    with patch("careerflow.browser.chrome.debug_endpoint", return_value=None), \
+            patch("careerflow.browser.chrome.find_chrome", return_value=None):
         response = web.request("/api/browser/open", "POST")
     assert response.status == 409 and "没有找到 Google Chrome" in response.json()["error"]
 

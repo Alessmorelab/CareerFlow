@@ -442,7 +442,7 @@ class ExtractCoreTermsTests(TestCase):
     def test_splits_on_separators(self):
         cores = _extract_core_terms("Python/后端开发")
         self.assertIn("Python", cores)
-        self.assertIn("后端开发", cores)
+        self.assertIn("后端", cores)
 
     def test_all_generic_returns_empty(self):
         cores = _extract_core_terms("主管")
